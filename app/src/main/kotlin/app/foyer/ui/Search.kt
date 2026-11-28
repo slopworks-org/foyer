@@ -357,6 +357,8 @@ internal fun allAppsIconSize(columns: Int, homeIconSize: Dp): Dp = if (columns =
 
 internal fun allAppsRowPadding(columns: Int): Dp = if (columns == 4) 6.dp else 10.dp
 
+internal fun allAppsLabelTopPadding(columns: Int): Dp = if (columns == 4) 9.dp else 6.dp
+
 /** Empty query: every app, alphabetically. Stable, no "recent", no suggestions. */
 @Composable
 private fun AllApps(state: LauncherState, searchable: Searchable) {
@@ -406,7 +408,7 @@ private fun AllApps(state: LauncherState, searchable: Searchable) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+                    modifier = Modifier.padding(top = allAppsLabelTopPadding(columns), start = 2.dp, end = 2.dp),
                 )
             }
         }

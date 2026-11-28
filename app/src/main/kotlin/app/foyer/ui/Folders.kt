@@ -258,7 +258,7 @@ fun FolderTile(state: LauncherState, item: HomeItem, folder: FolderContent, icon
                 fontSize = gridLabelSize(columns),
                 lineHeight = gridLabelLineHeight(columns),
             ),
-            modifier = Modifier.testTag("folder-caption-${item.id}").padding(top = 4.dp))
+            modifier = Modifier.testTag("folder-caption-${item.id}").padding(top = gridLabelTopPadding(columns)))
     }
 }
 

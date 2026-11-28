@@ -127,12 +127,14 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 
 // Grid proportions measured off Pixel Launcher: side margin ≈ 2.8% of the width, icon ≈ 62% of a
-// cell's width, and row height ≈ 1.43 cells (5 columns) or 1.09 cells (4 columns) so 6 rows fit
-// above the dock in both grids. Widgets inset by 8dp.
+// cell's width (capped at 60dp in 4-column mode so wider displays keep Pixel's breathing room), and
+// row height ≈ 1.43 cells (5 columns) or 1.11 cells (4 columns) so 6 rows fit above the dock.
+// Widgets inset by 8dp.
 private const val SIDE_MARGIN = 0.028f
 private const val ICON_OF_CELL = 0.62f
+private val MAX_ICON_SIZE_4 = 60.dp
 private const val ROW_OF_CELL_5 = 1.43f
-private const val ROW_OF_CELL_4 = 1.09f
+private const val ROW_OF_CELL_4 = 1.11f
 private val WIDGET_INSET = WIDGET_INSET_DP.dp
 
 internal data class GridMetrics(val hPad: Dp, val cellW: Dp, val cellH: Dp, val iconSize: Dp)
@@ -141,11 +143,16 @@ internal fun gridLabelSize(columns: Int): TextUnit = if (columns == 4) 14.sp els
 
 internal fun gridLabelLineHeight(columns: Int): TextUnit = if (columns == 4) 17.sp else 16.sp
 
+internal fun gridLabelTopPadding(columns: Int): Dp = if (columns == 4) 9.dp else 4.dp
+
 internal fun homeGridMetrics(width: Dp, columns: Int): GridMetrics {
     val hPad = width * SIDE_MARGIN
     val cellW = (width - hPad * 2) / columns
-    val rowOfCell = if (columns == 4) ROW_OF_CELL_4 else ROW_OF_CELL_5
-    return GridMetrics(hPad, cellW, cellW * rowOfCell, cellW * ICON_OF_CELL)
+    val four = columns == 4
+    val iconSize = if (four) minOf(cellW * ICON_OF_CELL, MAX_ICON_SIZE_4) else cellW * ICON_OF_CELL
+    val rowOfCell = if (four) ROW_OF_CELL_4 else ROW_OF_CELL_5
+    val minLabelRow = iconSize + gridLabelTopPadding(columns) + (gridLabelLineHeight(columns).value * 2).dp
+    return GridMetrics(hPad, cellW, maxOf(cellW * rowOfCell, minLabelRow), iconSize)
 }
 
 /** Room around a selected widget's frame so 48dp handle touch targets stay centered on the border. */
@@ -624,7 +631,7 @@ private fun IconTile(state: LauncherState, item: HomeItem, iconSize: Dp, modifie
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.testTag("app-label-${item.id}").fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 4.dp),
+                modifier = Modifier.testTag("app-label-${item.id}").fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = gridLabelTopPadding(columns)),
             )
         }
     }

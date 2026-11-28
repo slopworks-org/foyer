@@ -77,7 +77,7 @@ class Graph(private val context: Context) {
     var cellSizePx: Pair<Float, Float> = context.resources.displayMetrics.let {
         val columns = layout.layout.value.columns
         val width = it.widthPixels * (1f - 2f * 0.028f) / columns.toFloat()
-        width to width * (if (columns == 4) 1.09f else 1.43f)
+        width to width * (if (columns == 4) 1.11f else 1.43f)
     }
 
     private val aliases = layout.layout.map { it.aliases }.distinctUntilChanged()
