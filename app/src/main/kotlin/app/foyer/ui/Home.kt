@@ -125,12 +125,23 @@ import kotlin.math.sign
 import kotlin.math.exp
 import kotlin.math.roundToInt
 
-// Grid proportions measured off Pixel Launcher (5 columns, no labels): side margin ≈ 2.8% of the
-// width, icon ≈ 62% of a cell's width, a row ≈ 1.43 cells wide, widgets inset by 8dp.
+// Grid proportions measured off Pixel Launcher: side margin ≈ 2.8% of the width, icon ≈ 62% of a
+// cell's width, and row height ≈ 1.43 cells (5 columns) or 1.09 cells (4 columns) so 6 rows fit
+// above the dock in both grids. Widgets inset by 8dp.
 private const val SIDE_MARGIN = 0.028f
 private const val ICON_OF_CELL = 0.62f
-private const val ROW_OF_CELL = 1.43f
+private const val ROW_OF_CELL_5 = 1.43f
+private const val ROW_OF_CELL_4 = 1.09f
 private val WIDGET_INSET = WIDGET_INSET_DP.dp
+
+internal data class GridMetrics(val hPad: Dp, val cellW: Dp, val cellH: Dp, val iconSize: Dp)
+
+internal fun homeGridMetrics(width: Dp, columns: Int): GridMetrics {
+    val hPad = width * SIDE_MARGIN
+    val cellW = (width - hPad * 2) / columns
+    val rowOfCell = if (columns == 4) ROW_OF_CELL_4 else ROW_OF_CELL_5
+    return GridMetrics(hPad, cellW, cellW * rowOfCell, cellW * ICON_OF_CELL)
+}
 
 /** Room around a selected widget's frame so 48dp handle touch targets stay centered on the border. */
 private val FRAME_MARGIN = 24.dp
@@ -155,6 +166,8 @@ private fun widgetTopLeft(state: LauncherState, item: HomeItem): Offset {
 private val DOCK_HANDLE = 16.dp
 private val DOCK_ICON_PAD = 12.dp
 private val DOCK_CORNER = 32.dp
+
+internal fun dockHeight(iconSize: Dp): Dp = DOCK_HANDLE + iconSize + DOCK_ICON_PAD * 2 + SEARCH_BAR_HEIGHT + SEARCH_BAR_BOTTOM
 
 @Composable
 fun Home(state: LauncherState, layout: HomeLayout, modifier: Modifier = Modifier) {
@@ -187,17 +200,14 @@ fun Home(state: LauncherState, layout: HomeLayout, modifier: Modifier = Modifier
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().then(selectionDismiss)) {
-        val hPad = maxWidth * SIDE_MARGIN
-        val cellW: Dp = (maxWidth - hPad * 2) / layout.columns
-        val cellH: Dp = cellW * ROW_OF_CELL
+        val (hPad, cellW, cellH, iconSize) = homeGridMetrics(maxWidth, layout.columns)
         with(density) {
             state.cellW = cellW.toPx()
             state.cellH = cellH.toPx()
             state.graph.cellSizePx = state.cellW to state.cellH
         }
-        val iconSize = cellW * (if (layout.columns == 4) 0.56f else ICON_OF_CELL)
         state.iconSize = iconSize
-        val dockHeight = DOCK_HANDLE + iconSize + DOCK_ICON_PAD * 2 + SEARCH_BAR_HEIGHT + SEARCH_BAR_BOTTOM
+        val dockHeight = dockHeight(iconSize)
         val dockTotal = dockHeight + navBottom
         with(density) {
             state.dockRowBottomPx = (maxHeight - navBottom - SEARCH_BAR_HEIGHT - SEARCH_BAR_BOTTOM).toPx()

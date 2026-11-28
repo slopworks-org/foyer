@@ -76,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
@@ -352,12 +353,19 @@ private fun WebSearchRow(onClick: () -> Unit) {
     }
 }
 
+internal fun allAppsIconSize(columns: Int, homeIconSize: Dp): Dp = if (columns == 4) homeIconSize else 52.dp
+
+internal fun allAppsRowPadding(columns: Int): Dp = if (columns == 4) 6.dp else 10.dp
+
 /** Empty query: every app, alphabetically. Stable, no "recent", no suggestions. */
 @Composable
 private fun AllApps(state: LauncherState, searchable: Searchable) {
     val apps = remember(searchable) { searchable.apps.values.sortedWith(compareBy(java.text.Collator.getInstance()) { it.label }) }
+    val columns = state.graph.layout.layout.collectAsState().value.columns
+    val iconSize = allAppsIconSize(columns, state.iconSize)
+    val itemVerticalPadding = allAppsRowPadding(columns)
     LazyVerticalGrid(
-        columns = GridCells.Fixed(state.graph.layout.layout.collectAsState().value.columns),
+        columns = GridCells.Fixed(columns),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -382,11 +390,11 @@ private fun AllApps(state: LauncherState, searchable: Searchable) {
             Column(
                 Modifier
                     .semantics { customActions = transfers }
-                    .padding(vertical = 10.dp)
+                    .padding(vertical = itemVerticalPadding)
                     .itemGestures(callbacks) { pressed = it },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                AppIcon(app.icon, 52.dp, Modifier.onGloballyPositioned {
+                AppIcon(app.icon, iconSize, Modifier.onGloballyPositioned {
                     iconCenter = it.localToRoot(Offset(it.size.width / 2f, it.size.height / 2f))
                 }.graphicsLayer { scaleX = scale; scaleY = scale })
                 Text(
