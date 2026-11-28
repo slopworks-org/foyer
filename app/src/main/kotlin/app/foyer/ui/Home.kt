@@ -104,6 +104,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -135,6 +136,10 @@ private const val ROW_OF_CELL_4 = 1.09f
 private val WIDGET_INSET = WIDGET_INSET_DP.dp
 
 internal data class GridMetrics(val hPad: Dp, val cellW: Dp, val cellH: Dp, val iconSize: Dp)
+
+internal fun gridLabelSize(columns: Int): TextUnit = if (columns == 4) 14.sp else 12.sp
+
+internal fun gridLabelLineHeight(columns: Int): TextUnit = if (columns == 4) 17.sp else 16.sp
 
 internal fun homeGridMetrics(width: Dp, columns: Int): GridMetrics {
     val hPad = width * SIDE_MARGIN
@@ -441,6 +446,7 @@ private fun Feed(
                         item = item,
                         iconSize = iconSize,
                         showAppLabels = layout.settings.showAppLabels,
+                        columns = layout.columns,
                         displaced = item.id in preview,
                         modifier = Modifier
                             .offset { IntOffset(x.roundToPx(), y.roundToPx()) }
@@ -493,7 +499,15 @@ private fun DropIndicator(state: LauncherState, cellW: Dp, cellH: Dp, iconSize: 
 
 /** An item in the feed or dock: handles gestures, hiding while dragged, and the spring after a drop. */
 @Composable
-fun PlacedItem(state: LauncherState, item: HomeItem, iconSize: Dp, modifier: Modifier, showAppLabels: Boolean = false, displaced: Boolean = false) {
+fun PlacedItem(
+    state: LauncherState,
+    item: HomeItem,
+    iconSize: Dp,
+    modifier: Modifier,
+    showAppLabels: Boolean = false,
+    columns: Int = 5,
+    displaced: Boolean = false,
+) {
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var iconCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val springBack = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
@@ -543,15 +557,15 @@ fun PlacedItem(state: LauncherState, item: HomeItem, iconSize: Dp, modifier: Mod
         }
 
     when (content) {
-        is AppContent, is ShortcutContent -> IconTile(state, item, iconSize, baseModifier, showAppLabels) { iconCoords = it }
-        is FolderContent -> FolderTile(state, item, content, iconSize, baseModifier)
+        is AppContent, is ShortcutContent -> IconTile(state, item, iconSize, baseModifier, showAppLabels, columns) { iconCoords = it }
+        is FolderContent -> FolderTile(state, item, content, iconSize, baseModifier, columns = columns)
         is WidgetContent -> WidgetTile(state, item, content, baseModifier)
     }
 }
 
 @Composable
 private fun IconTile(state: LauncherState, item: HomeItem, iconSize: Dp, modifier: Modifier,
-    showAppLabels: Boolean, onIconPositioned: (LayoutCoordinates) -> Unit) {
+    showAppLabels: Boolean, columns: Int, onIconPositioned: (LayoutCoordinates) -> Unit) {
     val content = item.content
     val app = state.appFor(content)
     val shortcut = (content as? ShortcutContent)?.let { state.shortcutFor(it) }
@@ -604,8 +618,8 @@ private fun IconTile(state: LauncherState, item: HomeItem, iconSize: Dp, modifie
             if (showAppLabels && !item.dock) Text(
                 label,
                 color = LocalOnWallpaper.current.text,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
+                fontSize = gridLabelSize(columns),
+                lineHeight = gridLabelLineHeight(columns),
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -961,7 +975,7 @@ fun DragGhost(state: LauncherState, iconSize: Dp) {
         FolderTile(state, (s.source as DragSource.Placed).item, folder, iconSize,
             Modifier.offset {
                 IntOffset((s.anchor.x - state.cellW * s.w / 2).roundToInt(), (s.anchor.y - state.cellH * s.h / 2).roundToInt())
-            }.size(width, height), interactive = false)
+            }.size(width, height), interactive = false, columns = state.layout.columns)
         return
     }
     val half = with(LocalDensity.current) { iconSize.toPx() / 2 }

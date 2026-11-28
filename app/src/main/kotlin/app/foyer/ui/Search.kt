@@ -400,8 +400,8 @@ private fun AllApps(state: LauncherState, searchable: Searchable) {
                 Text(
                     app.label,
                     color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    fontSize = gridLabelSize(columns),
+                    lineHeight = gridLabelLineHeight(columns),
                     minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

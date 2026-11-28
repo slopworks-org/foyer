@@ -168,7 +168,7 @@ private fun memberModifier(state: LauncherState, id: Long, key: FolderEntry, ove
 }
 
 @Composable
-fun FolderTile(state: LauncherState, item: HomeItem, folder: FolderContent, iconSize: Dp, modifier: Modifier, interactive: Boolean = true) {
+fun FolderTile(state: LauncherState, item: HomeItem, folder: FolderContent, iconSize: Dp, modifier: Modifier, interactive: Boolean = true, columns: Int = 5) {
     val title = (if (folder.large) "" else folder.name).ifEmpty { stringResource(R.string.folder_default) }
     val removeLabel = stringResource(R.string.action_remove)
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -253,7 +253,11 @@ fun FolderTile(state: LauncherState, item: HomeItem, folder: FolderContent, icon
             }
         }
         if (!folder.large && folder.name.isNotEmpty()) Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = LocalOnWallpaper.current.text, style = MaterialTheme.typography.labelMedium,
+            color = LocalOnWallpaper.current.text,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = gridLabelSize(columns),
+                lineHeight = gridLabelLineHeight(columns),
+            ),
             modifier = Modifier.testTag("folder-caption-${item.id}").padding(top = 4.dp))
     }
 }
