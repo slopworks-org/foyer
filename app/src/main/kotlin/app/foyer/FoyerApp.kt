@@ -75,8 +75,9 @@ class Graph(private val context: Context) {
 
     /** Last measured feed cell size, used to size widgets that are added from outside the UI. */
     var cellSizePx: Pair<Float, Float> = context.resources.displayMetrics.let {
-        val width = it.widthPixels / layout.layout.value.columns.toFloat()
-        width to width * 1.18f
+        val columns = layout.layout.value.columns
+        val width = it.widthPixels * (1f - 2f * 0.028f) / columns.toFloat()
+        width to width * (if (columns == 4) 1.11f else 1.43f)
     }
 
     private val aliases = layout.layout.map { it.aliases }.distinctUntilChanged()

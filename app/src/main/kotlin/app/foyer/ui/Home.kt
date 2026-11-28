@@ -104,6 +104,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,12 +126,34 @@ import kotlin.math.sign
 import kotlin.math.exp
 import kotlin.math.roundToInt
 
-// Grid proportions measured off Pixel Launcher (5 columns, no labels): side margin ≈ 2.8% of the
-// width, icon ≈ 62% of a cell's width, a row ≈ 1.43 cells wide, widgets inset by 8dp.
+// Grid proportions measured off Pixel Launcher: side margin ≈ 2.8% of the width, icon ≈ 62% of a
+// cell's width (capped at 60dp in 4-column mode so wider displays keep Pixel's breathing room), and
+// row height ≈ 1.43 cells (5 columns) or 1.11 cells (4 columns) so 6 rows fit above the dock.
+// Widgets inset by 8dp.
 private const val SIDE_MARGIN = 0.028f
 private const val ICON_OF_CELL = 0.62f
-private const val ROW_OF_CELL = 1.43f
+private val MAX_ICON_SIZE_4 = 60.dp
+private const val ROW_OF_CELL_5 = 1.43f
+private const val ROW_OF_CELL_4 = 1.11f
 private val WIDGET_INSET = WIDGET_INSET_DP.dp
+
+internal data class GridMetrics(val hPad: Dp, val cellW: Dp, val cellH: Dp, val iconSize: Dp)
+
+internal fun gridLabelSize(columns: Int): TextUnit = if (columns == 4) 14.sp else 12.sp
+
+internal fun gridLabelLineHeight(columns: Int): TextUnit = if (columns == 4) 17.sp else 16.sp
+
+internal fun gridLabelTopPadding(columns: Int): Dp = if (columns == 4) 9.dp else 4.dp
+
+internal fun homeGridMetrics(width: Dp, columns: Int): GridMetrics {
+    val hPad = width * SIDE_MARGIN
+    val cellW = (width - hPad * 2) / columns
+    val four = columns == 4
+    val iconSize = if (four) minOf(cellW * ICON_OF_CELL, MAX_ICON_SIZE_4) else cellW * ICON_OF_CELL
+    val rowOfCell = if (four) ROW_OF_CELL_4 else ROW_OF_CELL_5
+    val minLabelRow = iconSize + gridLabelTopPadding(columns) + (gridLabelLineHeight(columns).value * 2).dp
+    return GridMetrics(hPad, cellW, maxOf(cellW * rowOfCell, minLabelRow), iconSize)
+}
 
 /** Room around a selected widget's frame so 48dp handle touch targets stay centered on the border. */
 private val FRAME_MARGIN = 24.dp
@@ -155,6 +178,8 @@ private fun widgetTopLeft(state: LauncherState, item: HomeItem): Offset {
 private val DOCK_HANDLE = 16.dp
 private val DOCK_ICON_PAD = 12.dp
 private val DOCK_CORNER = 32.dp
+
+internal fun dockHeight(iconSize: Dp): Dp = DOCK_HANDLE + iconSize + DOCK_ICON_PAD * 2 + SEARCH_BAR_HEIGHT + SEARCH_BAR_BOTTOM
 
 @Composable
 fun Home(state: LauncherState, layout: HomeLayout, modifier: Modifier = Modifier) {
@@ -187,17 +212,14 @@ fun Home(state: LauncherState, layout: HomeLayout, modifier: Modifier = Modifier
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().then(selectionDismiss)) {
-        val hPad = maxWidth * SIDE_MARGIN
-        val cellW: Dp = (maxWidth - hPad * 2) / layout.columns
-        val cellH: Dp = cellW * ROW_OF_CELL
+        val (hPad, cellW, cellH, iconSize) = homeGridMetrics(maxWidth, layout.columns)
         with(density) {
             state.cellW = cellW.toPx()
             state.cellH = cellH.toPx()
             state.graph.cellSizePx = state.cellW to state.cellH
         }
-        val iconSize = cellW * (if (layout.columns == 4) 0.56f else ICON_OF_CELL)
         state.iconSize = iconSize
-        val dockHeight = DOCK_HANDLE + iconSize + DOCK_ICON_PAD * 2 + SEARCH_BAR_HEIGHT + SEARCH_BAR_BOTTOM
+        val dockHeight = dockHeight(iconSize)
         val dockTotal = dockHeight + navBottom
         with(density) {
             state.dockRowBottomPx = (maxHeight - navBottom - SEARCH_BAR_HEIGHT - SEARCH_BAR_BOTTOM).toPx()
@@ -431,6 +453,7 @@ private fun Feed(
                         item = item,
                         iconSize = iconSize,
                         showAppLabels = layout.settings.showAppLabels,
+                        columns = layout.columns,
                         displaced = item.id in preview,
                         modifier = Modifier
                             .offset { IntOffset(x.roundToPx(), y.roundToPx()) }
@@ -483,7 +506,15 @@ private fun DropIndicator(state: LauncherState, cellW: Dp, cellH: Dp, iconSize: 
 
 /** An item in the feed or dock: handles gestures, hiding while dragged, and the spring after a drop. */
 @Composable
-fun PlacedItem(state: LauncherState, item: HomeItem, iconSize: Dp, modifier: Modifier, showAppLabels: Boolean = false, displaced: Boolean = false) {
+fun PlacedItem(
+    state: LauncherState,
+    item: HomeItem,
+    iconSize: Dp,
+    modifier: Modifier,
+    showAppLabels: Boolean = false,
+    columns: Int = 5,
+    displaced: Boolean = false,
+) {
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var iconCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val springBack = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
@@ -533,15 +564,15 @@ fun PlacedItem(state: LauncherState, item: HomeItem, iconSize: Dp, modifier: Mod
         }
 
     when (content) {
-        is AppContent, is ShortcutContent -> IconTile(state, item, iconSize, baseModifier, showAppLabels) { iconCoords = it }
-        is FolderContent -> FolderTile(state, item, content, iconSize, baseModifier)
+        is AppContent, is ShortcutContent -> IconTile(state, item, iconSize, baseModifier, showAppLabels, columns) { iconCoords = it }
+        is FolderContent -> FolderTile(state, item, content, iconSize, baseModifier, columns = columns)
         is WidgetContent -> WidgetTile(state, item, content, baseModifier)
     }
 }
 
 @Composable
 private fun IconTile(state: LauncherState, item: HomeItem, iconSize: Dp, modifier: Modifier,
-    showAppLabels: Boolean, onIconPositioned: (LayoutCoordinates) -> Unit) {
+    showAppLabels: Boolean, columns: Int, onIconPositioned: (LayoutCoordinates) -> Unit) {
     val content = item.content
     val app = state.appFor(content)
     val shortcut = (content as? ShortcutContent)?.let { state.shortcutFor(it) }
@@ -594,13 +625,13 @@ private fun IconTile(state: LauncherState, item: HomeItem, iconSize: Dp, modifie
             if (showAppLabels && !item.dock) Text(
                 label,
                 color = LocalOnWallpaper.current.text,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
+                fontSize = gridLabelSize(columns),
+                lineHeight = gridLabelLineHeight(columns),
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.testTag("app-label-${item.id}").fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 4.dp),
+                modifier = Modifier.testTag("app-label-${item.id}").fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = gridLabelTopPadding(columns)),
             )
         }
     }
@@ -951,7 +982,7 @@ fun DragGhost(state: LauncherState, iconSize: Dp) {
         FolderTile(state, (s.source as DragSource.Placed).item, folder, iconSize,
             Modifier.offset {
                 IntOffset((s.anchor.x - state.cellW * s.w / 2).roundToInt(), (s.anchor.y - state.cellH * s.h / 2).roundToInt())
-            }.size(width, height), interactive = false)
+            }.size(width, height), interactive = false, columns = state.layout.columns)
         return
     }
     val half = with(LocalDensity.current) { iconSize.toPx() / 2 }
