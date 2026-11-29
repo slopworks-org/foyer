@@ -120,11 +120,10 @@ import kotlin.math.roundToInt
 private fun Modifier.onTap(action: () -> Unit) = pointerInput(action) { detectTapGestures { action() } }
 
 private val MENU_WIDTH = 216.dp
-private val MENU_OUTER_CORNER = 24.dp
-private val MENU_INNER_CORNER = 6.dp
+private val MENU_CARD_CORNER = 28.dp
 private val MENU_ROW = 52.dp
 private val MENU_CARD_VERTICAL_PAD = 4.dp
-private val MENU_CARD_SPACING = 3.dp
+private val MENU_CARD_SPACING = 4.dp
 private val TAIL_W = 16.dp
 private val TAIL_H = 8.dp
 private val MENU_TRAVEL = 10.dp
@@ -313,9 +312,7 @@ private fun MenuPopupContent(
             verticalArrangement = Arrangement.spacedBy(MENU_CARD_SPACING),
         ) {
             if (!up) MenuTail(tailX, pointsUp = true)
-            cards.forEachIndexed { i, isShortcuts ->
-                val top = if (i == 0) MENU_OUTER_CORNER else MENU_INNER_CORNER
-                val bottom = if (i == cards.lastIndex) MENU_OUTER_CORNER else MENU_INNER_CORNER
+            cards.forEach { isShortcuts ->
                 val expandedContent: @Composable (Boolean) -> Unit = { interactive ->
                     Column(Modifier.fillMaxWidth()) {
                         if (isShortcuts) {
@@ -329,12 +326,10 @@ private fun MenuPopupContent(
                     }
                 }
                 if (cards.size == 1) {
-                    MenuCard(top, bottom) { expandedContent(visible) }
+                    MenuCard { expandedContent(visible) }
                 } else {
                     val open = isShortcuts == shortcutsOpen
                     AnimatedMenuCard(
-                        top = top,
-                        bottom = bottom,
                         open = open,
                         folded = {
                             MenuFoldedHeader(
@@ -352,11 +347,11 @@ private fun MenuPopupContent(
 }
 
 @Composable
-private fun MenuCard(top: Dp, bottom: Dp, content: @Composable () -> Unit) {
+private fun MenuCard(content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(top, top, bottom, bottom))
+            .clip(RoundedCornerShape(MENU_CARD_CORNER))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(vertical = MENU_CARD_VERTICAL_PAD),
     ) { content() }
@@ -368,8 +363,6 @@ private fun MenuCard(top: Dp, bottom: Dp, content: @Composable () -> Unit) {
  */
 @Composable
 private fun AnimatedMenuCard(
-    top: Dp,
-    bottom: Dp,
     open: Boolean,
     folded: @Composable () -> Unit,
     expanded: @Composable () -> Unit,
@@ -421,7 +414,7 @@ private fun AnimatedMenuCard(
         },
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(top, top, bottom, bottom))
+            .clip(RoundedCornerShape(MENU_CARD_CORNER))
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) { measurables, constraints ->
         val childConstraints = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
@@ -454,7 +447,7 @@ private fun MenuFoldedHeader(title: String, enabled: Boolean, onOpen: () -> Unit
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onOpen)
             .height(MENU_ROW)
-            .padding(start = 18.dp, end = 10.dp),
+            .padding(start = 18.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, modifier = Modifier.weight(1f))

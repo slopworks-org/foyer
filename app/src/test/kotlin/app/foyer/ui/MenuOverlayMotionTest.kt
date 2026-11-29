@@ -8,11 +8,11 @@ import org.junit.Test
 class MenuOverlayMotionTest {
     @Test fun initialHeightMatchesSingleAndStackedCardLayouts() {
         assertEquals(0.dp, menuInitialHeight(shortcutsCount = 0, actionsCount = 0))
-        // Single actions card: 3 * 52dp + 8dp pad + 8dp tail + 3dp spacing = 175dp
-        assertEquals(175.dp, menuInitialHeight(shortcutsCount = 0, actionsCount = 3))
+        // Single actions card: 3 * 52dp + 8dp pad + 8dp tail + 4dp spacing = 176dp
+        assertEquals(176.dp, menuInitialHeight(shortcutsCount = 0, actionsCount = 3))
         // Stacked cards (2 shortcuts open + 1 folded actions header):
-        // (2 * 52 + 8) + (52 + 8 + 3) + 8 + 3 = 186dp
-        assertEquals(186.dp, menuInitialHeight(shortcutsCount = 2, actionsCount = 6))
+        // (2 * 52 + 8) + (52 + 8 + 4) + 8 + 4 = 188dp
+        assertEquals(188.dp, menuInitialHeight(shortcutsCount = 2, actionsCount = 6))
     }
 
     @Test fun cardHeightInterpolatesAndBoundsCollapseUndershoot() {
