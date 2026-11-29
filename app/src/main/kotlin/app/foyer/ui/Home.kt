@@ -1051,7 +1051,13 @@ internal const val DRAG_ICON_SCALE = 1.12f
 fun DragGhost(state: LauncherState, iconSize: Dp) {
     val s = state.drag ?: return
     if (s.isWidget || state.folderLanding != null) return
-    val lift = remember(s) { Animatable(1f) }
+    val lift = remember(s) { Animatable(s.initialScale) }
+    val pickup = remember(s) { Animatable(s.pickupOffset, Offset.VectorConverter) }
+    LaunchedEffect(s) {
+        if (s.pickupOffset != Offset.Zero) {
+            pickup.animateTo(Offset.Zero, spring(dampingRatio = 0.88f, stiffness = 800f))
+        }
+    }
     val preview = state.folderDropPreview(s, includeReleased = true)
     val density = LocalDensity.current
     val overAction = state.targetFor(s) is DropTarget.Action
@@ -1085,7 +1091,11 @@ fun DragGhost(state: LauncherState, iconSize: Dp) {
         s.icon,
         iconSize,
         Modifier
-            .offset { (s.anchor - Offset(half, half)).let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }
+            .offset {
+                val offset = pickup.value
+                s.visualOffset = offset
+                (s.anchor + offset - Offset(half, half)).let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) }
+            }
             .testTag("drag-ghost")
             .graphicsLayer {
                 s.visualScale = lift.value
