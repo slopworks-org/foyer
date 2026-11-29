@@ -1,13 +1,18 @@
 # Foyer
 
-An Android home screen that stays where you put it.
+**An open-source Android launcher with a vertical scrolling home screen that stays where you put it.**
+
+[![Latest release](https://img.shields.io/github/v/release/slopworks-org/foyer?style=flat&label=Release)](https://github.com/slopworks-org/foyer/releases/latest)
+[![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?style=flat&logo=android&logoColor=white)](#install)
+[![Kotlin & Jetpack Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat&logo=kotlin&logoColor=white)](#build-from-source)
+[![License: AGPL-3.0](https://img.shields.io/github/license/slopworks-org/foyer?style=flat)](LICENSE)
 
 <table>
   <tr>
-    <td width="25%"><img src="docs/screenshots/feed.gif" width="100%" alt="The home feed scrolls down past the first screen to more widgets and folders and back up"></td>
-    <td width="25%"><img src="docs/screenshots/search.jpg" width="100%" alt="Search for &quot;youtbe&quot; finds YouTube despite the typo"></td>
-    <td width="25%"><img src="docs/screenshots/menu.jpg" width="100%" alt="Long-press menu of Clock with its shortcuts and a folded Actions section"></td>
-    <td width="25%"><img src="docs/screenshots/widgets.jpg" width="100%" alt="Widget picker grouped by app, with its own search"></td>
+    <td width="25%"><img src="docs/screenshots/feed.gif" width="100%" alt="Foyer Android launcher vertical scrolling home screen with widgets, dark theme, and folders"></td>
+    <td width="25%"><img src="docs/screenshots/search.jpg" width="100%" alt="Foyer typo-tolerant fuzzy app search finding YouTube for the query youtbe"></td>
+    <td width="25%"><img src="docs/screenshots/menu.jpg" width="100%" alt="Long-press context menu on Clock showing app shortcuts and expandable actions"></td>
+    <td width="25%"><img src="docs/screenshots/widgets.jpg" width="100%" alt="Foyer widget picker grouped by app with built-in search in dark theme"></td>
   </tr>
   <tr>
     <td align="center">Scrolling feed</td>
@@ -17,49 +22,89 @@ An Android home screen that stays where you put it.
   </tr>
 </table>
 
-- Home is one long feed of apps and widgets. Scroll it up and down like a web page.
-- Apps and widgets stay in the cell you put them in. Foyer never sorts, suggests or adds anything.
-- Pull up the dock and type. Search finds the app with typos, the wrong keyboard layout or a Russian spelling.
-- Foyer has no internet permission, no account and no tracking.
-- Colors come from your wallpaper, like on a Pixel.
+Foyer replaces multi-page Android home screens with one continuous vertical feed of apps, folders, shortcuts, and widgets — paired with a fixed bottom dock and an instant, deterministic fuzzy search.
+
+## Features
+
+- **One vertical scrolling home screen** — Scroll up and down like a web page instead of swiping across pages. Choose between a 5-column (default) or 4-column grid.
+- **Spatial layout that never moves** — Every app, folder, shortcut, and widget owns explicit cells. Removing or uninstalling an item never shifts your layout, and Foyer never auto-sorts, suggests apps, or injects feeds.
+- **Small and large folders** — Drag one app onto another to group them. Keep compact 1×1 folders with an inline-editable title, or expand them into 2×2 large folders that launch up to nine apps directly.
+- **Instant, typo-tolerant fuzzy search** — Pull up the dock or tap the search bar to search apps and app shortcuts keyboard-first. Forgives typos, swapped keyboard layouts (`ntktuhfv` → Telegram), Cyrillic/Latin transliteration (`ютуб` → YouTube), initials (`ytm` → YouTube Music), and custom aliases.
+- **Widgets and app shortcuts** — Add and resize home screen widgets from a searchable widget picker, pin app shortcuts from any app's long-press menu, and accept pinned shortcuts from other apps.
+- **Material You & native Android feel** — Dynamic colors pulled from your wallpaper in dark and light themes, optional monochrome themed icons and app labels, live dynamic Clock and Calendar icons, predictive back transitions, swipe-to-home return animations, and work profile support.
+- **Private by default** — No account, no ads, no analytics, and no tracking. Network access is used solely for optional, opt-in GitHub release update checks.
 
 ## Install
 
-Foyer needs Android 12 or later.
+Foyer requires **Android 12 (API 31) or later**.
 
-1. Download the APK from the [latest release](https://github.com/slopworks-org/foyer/releases/latest) and install it.
-2. Open Settings > Apps > Default apps > Home app and select Foyer.
+1. Download the APK from the [latest GitHub release](https://github.com/slopworks-org/foyer/releases/latest) and install it.
+2. Open **Settings → Apps → Default apps → Home app** and select **Foyer** (or tap **Set as default** in Foyer's settings).
 
-To build from source, run `./gradlew :app:installRelease`. A local build is signed with your debug key, so it cannot update a release build.
+Setting Foyer as the default home app is required by Android for app shortcuts and gesture navigation return animations. Optional daily update checks against GitHub Releases can be enabled or disabled anytime in **Settings → Updates**.
 
-Release builds use `org.slopworks.foyer`. For development, run `./gradlew :app:installDebug` to install `org.slopworks.dev` alongside the release app. UI tests (`./gradlew connectedAndroidTest`) use a separate `org.slopworks.test` app and an `org.slopworks.uitests` instrumentation APK, keeping release and development layouts separate. The old `app.foyer` app remains a separate installation; its data is not migrated automatically.
+## Gestures & tips
 
 <details>
-<summary>Gestures</summary>
+<summary>Navigation, search, moving, resizing, and folders</summary>
 
-- Pull down at the top of the home screen to open the notifications.
-- Pull up the dock, or tap the search bar, to open search.
-- Press Enter to open the first result. To search the web, tap "Search the web".
-- Long-press an app to see its shortcuts and actions. Tap `+` to pin a shortcut.
-- Long-press an item and drag it to move it.
-- Long-press a widget, then drag a handle of its frame to resize it.
-- Long-press an empty area to add widgets or open settings.
-- To make a folder, drag an app onto the center of a desktop app and release. Grouping is ready immediately on entering the center, with haptic feedback; the preview animation does not need to finish. The unnamed folder stays closed at the target’s position, with the target first. Empty folders retain their place. A small folder with one app becomes that app; large folders retain their identity at every count. To swap instead, release in the surrounding cell outside the target icon; no pause is required. Search copies an app; desktop and folder sources move one icon. TalkBack offers “Combine with …” on apps.
-- Drag an app from search or the desktop onto a folder. Desktop apps move into it. Hold over a small folder to open it, then drop over a member to insert before it. Long-press a member and drag to reorder, move to another folder, or move out to a free desktop cell or dock slot. The same app can appear more than once; each copy can be launched, reordered, dragged or removed independently. Long-press a member and choose Remove to remove just that copy. Invalid drops leave the source unchanged.
-- Tap a small folder to open its anchored grid; tap the name below the apps to rename it, or clear it to hide the desktop title. Tap outside, Back or Home to close. Long-press the folder background (between icons in a large folder), then drag to move the whole folder. Its Actions menu offers Enlarge folder / Shrink folder and Remove.
-- Small folders open a scrolling app grid. Large folders occupy 2 × 2 cells and launch up to nine app copies directly. Their nine positions stay fixed when an app is removed; shrinking and enlarging pack the remaining copies in occupied order. Expansion needs free cells beside and below the folder; it never moves neighbors. Folders stay in the feed and may remain empty. Large folders with zero or one app remain 2 × 2 folders and cannot be shrunk. Small folders with one app become that app at their top-left cell, including after the first insertion into an empty small folder.
+### Navigation & search
+- **Open notifications:** Pull down at the top of the home feed.
+- **Open search:** Pull up the dock, pull up at the bottom of the feed, or tap the search bar.
+- **Launch first match:** Press **Enter** (or tap the go button). **Search the web** only runs when tapped explicitly.
+- **Add widgets or open settings:** Long-press any empty cell on the home screen.
+
+### Items, shortcuts & widgets
+- **Shortcuts & actions:** Long-press an app to see its shortcuts (`+` pins a shortcut to home) and expand **Actions** for aliases, app info, remove, or uninstall.
+- **Move items:** Long-press an app, folder, shortcut, or widget and drag it to any cell or dock slot; neighbors smoothly displace if needed.
+- **Remove or uninstall quickly:** Drag an item down onto the dock's **Remove** or **Uninstall** drop zones.
+- **Resize widgets:** Long-press a widget, release, and drag the handles on its frame.
+
+### Folders
+- **Create a folder:** Drag an app onto the center of another desktop app and release (dropping outside the center swaps their positions instead).
+- **Add & rearrange:** Drag apps from search or the home screen onto a folder, or hold over a small folder to open it and insert at a specific spot. Long-press any member inside a folder to reorder it, move it to another folder, drag it out to home or the dock, or remove that copy.
+- **Rename:** Tap a small folder to open its grid, then tap the title below the icons to rename it (leave it blank to hide the label on home).
+- **Enlarge or shrink:** Long-press a folder's background and choose **Enlarge folder** (2×2 grid with up to 9 fixed direct-launch slots, requiring free adjacent cells) or **Shrink folder** (requires at least 2 apps).
 
 </details>
 
+## How search works
+
 <details>
-<summary>How search works</summary>
+<summary>Deterministic ranking, layout swap, transliteration, and aliases</summary>
 
-Search is a pure function in the `search/` module. It keeps no history and no usage statistics, so the same query always gives the same order.
+The search engine lives in the pure-JVM [`search/`](search/) module with zero Android dependencies. It keeps no search history and no usage statistics, so the same query always produces the exact same order.
 
-Each query also matches with the keyboard layout swapped (`ntktuhfv` finds Telegram) and in Latin letters (`ютуб` finds YouTube). Search also finds app shortcuts (`tg мама`). To give an app other names, long-press the app and select "Aliases".
+1. **Ranking priority:** Label prefix → word prefix → initials (`ytm` → YouTube Music) → fuzzy prefix (weighted Damerau-Levenshtein where neighboring keyboard keys cost less) → substring.
+2. **Multilingual & keyboard-aware:** Every query is also matched with the keyboard layout swapped (`ntktuhfv` → Telegram) and transliterated between Cyrillic and Latin (`ютуб` ↔ YouTube, `gosuslugi` ↔ Госуслуги).
+3. **Shortcuts & widgets:** App shortcuts are indexed alongside their parent app (`tg мама`), and the widget picker runs on the same search index.
+4. **Custom aliases:** Long-press any app → **Actions → Aliases** to add comma-separated nicknames that match just like the app's real name.
+
+</details>
+
+## Build from source
+
+<details>
+<summary>Gradle tasks and build variants</summary>
+
+Requires JDK 21 and the Android SDK (compile/target SDK 37).
+
+```sh
+./gradlew check                 # lint and unit tests for all modules
+./gradlew :search:test          # pure-JVM search engine tests
+./gradlew :app:installDebug     # install dev build alongside release
+./gradlew :app:installRelease   # build & install release signed with your debug key
+```
+
+A locally built release APK is signed with your local debug keystore and cannot update an official GitHub release build in place.
+
+**Application IDs by variant:**
+- `release` (`org.slopworks.foyer`) — official release installation.
+- `debug` (`org.slopworks.dev`) — side-by-side development build.
+- `uiTest` (`org.slopworks.test`, instrumentation `org.slopworks.uitests`) — isolated build used by `./gradlew connectedAndroidTest` so tests never touch your release or dev layout.
 
 </details>
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE)
+Foyer is free software licensed under the [GNU Affero General Public License v3.0 or later](LICENSE).
