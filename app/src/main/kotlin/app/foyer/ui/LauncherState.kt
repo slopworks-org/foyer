@@ -129,6 +129,9 @@ class DragSession(
     /** Anchor minus pointer, px. The anchor is the icon centre, or a widget's top-left corner. */
     val anchorOffset: Offset,
     pointer: Offset,
+    /** Initial visual offset from [anchor], animated to zero when a search drag slides under the finger. */
+    val pickupOffset: Offset = Offset.Zero,
+    val initialScale: Float = 1f,
 ) {
     internal val incomingId = (source as? DragSource.Member)?.entryId ?: java.util.UUID.randomUUID().toString()
     internal var previewCache: Pair<Pair<HomeLayout, DropTarget.Folder>, FolderDropPreview?>? = null
@@ -139,12 +142,14 @@ class DragSession(
     internal var displacementReady by mutableStateOf<DropTarget?>(null)
     internal var displacementJob: kotlinx.coroutines.Job? = null
     internal var mergeScroll = 0
-    var visualScale = 1f
+    var visualScale = initialScale
+    var visualOffset = pickupOffset
     internal var pendingFolderDrop: FolderDropPreview? = null
-    val origin = pointer + anchorOffset
+    val origin = pointer + anchorOffset + pickupOffset
     var released by mutableStateOf(false)
     var pointer by mutableStateOf(pointer)
     val anchor get() = pointer + anchorOffset
+    val visualAnchor get() = anchor + visualOffset
     val content: Content get() = when (source) {
         is DragSource.Placed -> source.item.content
         is DragSource.Member -> AppContent(source.key)
@@ -263,7 +268,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
             }
             val movingFrame = flight?.renderedBounds ?: (held ?: flight?.source)?.let { session ->
                 val diameter = icon * session.visualScale
-                androidx.compose.ui.geometry.Rect(session.anchor - Offset(diameter / 2, diameter / 2),
+                androidx.compose.ui.geometry.Rect(session.visualAnchor - Offset(diameter / 2, diameter / 2),
                     androidx.compose.ui.geometry.Size(diameter, diameter))
             }
             if (held != null || flight != null) {
@@ -835,7 +840,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         stopGestureWork(drag)
         val session = drag
         if (session != null && !session.isWidget && session.content is AppContent) {
-            val flight = folderLanding ?: FolderLanding(session, -1, (session.content as AppContent).app, session.icon, session.anchor, session.visualScale)
+            val flight = folderLanding ?: FolderLanding(session, -1, (session.content as AppContent).app, session.icon, session.visualAnchor, session.visualScale)
             flight.result = LandingResult.Returning
             session.released = true
             folderLanding = flight
@@ -875,7 +880,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         val key = (s.content as? AppContent)?.app
         val folderId = (target as? DropTarget.Folder)?.id ?: (target as? DropTarget.Merge)?.target?.id ?: -1
         val destinationSnapshot = layout.items.find { it.id == folderId }
-        val flight = key?.takeIf { folderId >= 0 }?.let { FolderLanding(s, folderId, it, s.icon, s.anchor, s.visualScale, velocity).also {
+        val flight = key?.takeIf { folderId >= 0 }?.let { FolderLanding(s, folderId, it, s.icon, s.visualAnchor, s.visualScale, velocity).also {
             folderLanding = it
         } }
         validationJob?.cancel()
@@ -906,14 +911,14 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
                 drag = null
             } else if (applied != null) {
                 if (s.source is DragSource.Member) openFolder = null
-                dropOrigins[applied!!.landedId] = s.anchor
+                dropOrigins[applied!!.landedId] = s.visualAnchor
                 folderLanding = null
                 drag = null
             } else {
                 resetMerge()
                 if (flight != null) { flight.result = LandingResult.Returning }
                 else if (key != null) cancelDrag()
-                else { s.placedId?.let { dropOrigins[it] = s.anchor }; drag = null }
+                else { s.placedId?.let { dropOrigins[it] = s.visualAnchor }; drag = null }
             }
             updateMergeIntent(MergeIntent(), committed = applied != null)
             if (drag == null && !searchOpen) query = ""

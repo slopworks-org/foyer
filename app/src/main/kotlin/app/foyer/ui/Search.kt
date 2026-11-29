@@ -65,6 +65,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
@@ -259,14 +261,31 @@ private fun SearchField(state: LauncherState, onGo: () -> Unit) {
     }
 }
 
+internal fun searchDragSession(
+    content: Content,
+    icon: app.foyer.data.Icon?,
+    iconCenter: Offset,
+    pointer: Offset,
+    sourceIconSize: Dp,
+    homeIconSize: Dp,
+): DragSession = DragSession(
+    source = DragSource.New(content),
+    icon = icon,
+    anchorOffset = Offset.Zero,
+    pointer = pointer,
+    pickupOffset = iconCenter - pointer,
+    initialScale = if (homeIconSize > 0.dp) (sourceIconSize / homeIconSize).coerceIn(0.5f, 1f) else 1f,
+)
+
 @Composable
 private fun ResultRow(state: LauncherState, hit: SearchHit, target: Target, best: Boolean, onLaunch: (android.graphics.Rect) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(0.6f, Spring.StiffnessMedium), label = "press")
+    var iconCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val iconCenterX = with(density) { (16 + 20).dp.toPx() }
-    val callbacks = remember(target) {
+    val callbacks = remember(target, iconCenterX) {
         ItemGestureCallbacks(
             onTap = onLaunch,
             onLongPress = { b -> state.showSearchMenu(target.content(), b) },
@@ -276,7 +295,9 @@ private fun ResultRow(state: LauncherState, hit: SearchHit, target: Target, best
                     is Target.App -> target.app.icon
                     else -> state.appFor(content)?.icon
                 }
-                state.startDrag(DragSession(DragSource.New(content), icon, Offset(b.left + iconCenterX, b.center.y) - pointer, pointer))
+                val iconCenter = iconCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
+                    ?: Offset(b.left + iconCenterX, b.center.y)
+                state.startDrag(searchDragSession(content, icon, iconCenter, pointer, 40.dp, state.iconSize))
             },
             onDrag = state::moveDrag,
             onDragEnd = state::endDrag,
@@ -302,9 +323,11 @@ private fun ResultRow(state: LauncherState, hit: SearchHit, target: Target, best
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        when (target) {
-            is Target.App -> AppIcon(target.app.icon, 40.dp)
-            is Target.Shortcut -> ShortcutIcon(state, target.s, state.appFor(target.content()), 40.dp)
+        Box(Modifier.onGloballyPositioned { iconCoords = it }) {
+            when (target) {
+                is Target.App -> AppIcon(target.app.icon, 40.dp)
+                is Target.Shortcut -> ShortcutIcon(state, target.s, state.appFor(target.content()), 40.dp)
+            }
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
@@ -377,8 +400,8 @@ private fun AllApps(state: LauncherState, searchable: Searchable) {
         items(apps, key = { it.key.toString() }) { app ->
             var pressed by remember { mutableStateOf(false) }
             val scale by animateFloatAsState(if (pressed) 0.9f else 1f, spring(0.55f, Spring.StiffnessMedium), label = "press")
-            var iconCenter by remember { mutableStateOf<Offset?>(null) }
-            val callbacks = remember(app) {
+            var iconCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+            val callbacks = remember(app, iconSize) {
                 ItemGestureCallbacks(
                     onTap = { b ->
                         state.lastLaunchedTarget = null
@@ -386,8 +409,8 @@ private fun AllApps(state: LauncherState, searchable: Searchable) {
                     },
                     onLongPress = { b -> state.showSearchMenu(AppContent(app.key), b) },
                     onDragStart = { pointer, b ->
-                        val c = iconCenter ?: b.center
-                        state.startDrag(DragSession(DragSource.New(AppContent(app.key)), app.icon, c - pointer, pointer))
+                        val c = iconCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: b.center
+                        state.startDrag(searchDragSession(AppContent(app.key), app.icon, c, pointer, iconSize, state.iconSize))
                     },
                     onDrag = state::moveDrag,
                     onDragEnd = state::endDrag,
@@ -403,7 +426,7 @@ private fun AllApps(state: LauncherState, searchable: Searchable) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 AppIcon(app.icon, iconSize, Modifier.onGloballyPositioned {
-                    iconCenter = it.localToRoot(Offset(it.size.width / 2f, it.size.height / 2f))
+                    iconCoords = it
                 }.graphicsLayer { scaleX = scale; scaleY = scale })
                 Text(
                     app.label,
