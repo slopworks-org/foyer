@@ -8,6 +8,8 @@
     <string name="action_aliases">Aliases</string>
     <string name="action_remove">Remove</string>
     <string name="action_uninstall">Uninstall</string>
+    <string name="action_undo">Undo</string>
+    <string name="item_removed">Removed from home</string>
     <string name="action_add_to_home">Add to home</string>
     <string name="action_add_to_dock">Add to dock</string>
     <string name="action_widgets">Widgets</string>

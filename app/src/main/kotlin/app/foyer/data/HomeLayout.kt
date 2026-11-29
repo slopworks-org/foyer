@@ -327,6 +327,29 @@ object Edits {
 
     fun remove(l: HomeLayout, id: Long) = l.copy(items = l.items.filterNot { it.id == id })
 
+    /** Restore a previously removed item, preferring its original slot or falling back to free space. */
+    fun restoreItem(l: HomeLayout, item: HomeItem): HomeLayout {
+        if (l.items.any { it.id == item.id }) return l
+        val placed = if (item.dock) {
+            val slot = item.x.takeIf { l.dockSlotFree(it) } ?: (0 until l.dockSlots).firstOrNull { l.dockSlotFree(it) }
+            if (slot != null) item.copy(x = slot, y = 0, dock = true)
+            else l.firstFree(1, 1).let { (x, y) -> item.copy(x = x, y = y, w = 1, h = 1, dock = false) }
+        } else {
+            val w = item.w.coerceAtMost(l.columns)
+            if (l.isFree(item.x, item.y, w, item.h)) item.copy(w = w)
+            else l.firstFree(w, item.h).let { (x, y) -> item.copy(x = x, y = y, w = w) }
+        }
+        return l.copy(items = l.items + placed, nextId = maxOf(l.nextId, placed.id + 1))
+    }
+
+    /** Restore a folder snapshot (including one that collapsed to a single app on member removal). */
+    fun restoreFolder(l: HomeLayout, folder: HomeItem): HomeLayout {
+        val current = l.items.find { it.id == folder.id } ?: return restoreItem(l, folder)
+        val w = folder.w.coerceAtMost(l.columns)
+        if (!l.isFree(current.x, current.y, w, folder.h, ignore = current.id)) return l
+        return l.copy(items = l.items.map { if (it.id == folder.id) folder.copy(x = current.x, y = current.y, w = w) else it })
+    }
+
     fun move(l: HomeLayout, id: Long, x: Int, y: Int, dock: Boolean): HomeLayout {
         val item = l.items.find { it.id == id } ?: return l
         if (dock && (item.content is FolderContent || item.content is WidgetContent)) return l

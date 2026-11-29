@@ -161,6 +161,12 @@ sealed interface DropTarget {
     data class Feed(val x: Int, val y: Int) : DropTarget
     data class Folder(val id: Long, val index: Int = Int.MAX_VALUE) : DropTarget
     data class Dock(val slot: Int) : DropTarget
+    data class Action(val action: DockAction) : DropTarget
+}
+
+internal sealed interface UndoRemoval {
+    data class Placed(val item: HomeItem) : UndoRemoval
+    data class FolderMember(val folder: HomeItem) : UndoRemoval
 }
 
 @Stable
@@ -331,6 +337,11 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     var viewportCoords: LayoutCoordinates? = null
     var dockCoords: LayoutCoordinates? = null
     var dockSurfaceCoords: LayoutCoordinates? = null
+    internal var removeZoneBounds: androidx.compose.ui.geometry.Rect? = null
+    internal var uninstallZoneBounds: androidx.compose.ui.geometry.Rect? = null
+    internal var pendingUndo by mutableStateOf<UndoRemoval?>(null)
+        private set
+    private var undoJob: kotlinx.coroutines.Job? = null
     var cellW by mutableStateOf(1f)
     var cellH by mutableStateOf(1f)
     var iconSize by mutableStateOf(56.dp)
@@ -388,6 +399,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     }
 
     fun openSearch(velocity: Float = 0f) {
+        commitPendingUndo()
         dismissOverlays()
         // Ask for the keyboard right away so it slides in together with the panel.
         showKeyboard()
@@ -605,7 +617,78 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         resetMerge()
     }
 
+    internal fun dockDropConfig(session: DragSession?): DockDropConfig {
+        val canUninstall = session?.let { appFor(it.content)?.isSystem == false } == true
+        return dockDropConfig(session?.source, canUninstall)
+    }
+
+    internal fun setDockActionBounds(action: DockAction, bounds: androidx.compose.ui.geometry.Rect?) {
+        when (action) {
+            DockAction.Remove -> removeZoneBounds = bounds
+            DockAction.Uninstall -> uninstallZoneBounds = bounds
+        }
+    }
+
+    private fun scheduleUndo(entry: UndoRemoval) {
+        undoJob?.cancel()
+        pendingUndo = entry
+        undoJob = scope.launch {
+            kotlinx.coroutines.delay(UNDO_TIMEOUT_MS)
+            commitPendingUndo()
+        }
+    }
+
+    fun undoRemoval() {
+        val entry = pendingUndo ?: return
+        undoJob?.cancel()
+        undoJob = null
+        pendingUndo = null
+        when (entry) {
+            is UndoRemoval.Placed -> graph.layout.edit { Edits.restoreItem(it, entry.item) }
+            is UndoRemoval.FolderMember -> graph.layout.edit { Edits.restoreFolder(it, entry.folder) }
+        }
+    }
+
+    fun commitPendingUndo() {
+        undoJob?.cancel()
+        undoJob = null
+        val entry = pendingUndo ?: return
+        pendingUndo = null
+        if (entry is UndoRemoval.Placed && entry.item.content is WidgetContent) {
+            graph.widgetHost.deleteAppWidgetId(entry.item.content.widgetId)
+        }
+    }
+
+    private fun removeDragged(s: DragSession) {
+        commitPendingUndo()
+        when (val src = s.source) {
+            is DragSource.Placed -> {
+                val live = layout.items.find { it.id == src.item.id }
+                if (live != null) {
+                    graph.layout.edit { Edits.remove(it, live.id) }
+                    scheduleUndo(UndoRemoval.Placed(live))
+                }
+            }
+            is DragSource.Member -> {
+                val live = layout.items.find { it.id == src.folderId }
+                val folder = live?.content as? FolderContent
+                if (live != null && folder != null && folder.entries.any { it.id == src.entryId }) {
+                    graph.layout.editChange { current ->
+                        val cur = current.items.find { it.id == src.folderId }?.content as? FolderContent
+                        if (cur == null) LayoutChange(current) else Edits.folderChange(current, src.folderId, cur.withoutEntry(src.entryId))
+                    }
+                    scheduleUndo(UndoRemoval.FolderMember(live))
+                }
+                openFolder = null
+            }
+            is DragSource.New -> Unit
+        }
+        drag = null
+        if (!searchOpen) query = ""
+    }
+
     fun startDrag(session: DragSession) {
+        commitPendingUndo()
         selectedFolder = null
         session.mergeBounds = appIconBounds.filter { (id, _) ->
             layout.feed.any { it.id == id && appIconMeasurements[id] == (it to feedScroll.value) }
@@ -726,6 +809,25 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         val s = drag?.takeUnless { it.released } ?: return
         refreshDragTargets() // Release always uses current geometry and eligibility.
         val target = targetFor(s)
+        if (target is DropTarget.Action) {
+            resetMerge()
+            hoverJob?.cancel()
+            hoverFolder = null
+            s.displacementJob?.cancel()
+            s.displacementReady = null
+            s.released = true
+            when (target.action) {
+                DockAction.Remove -> removeDragged(s)
+                DockAction.Uninstall -> {
+                    val app = appFor(s.content)
+                    if (s.source is DragSource.Member) openFolder = null
+                    drag = null
+                    if (!searchOpen) query = ""
+                    app?.let(actions::uninstall)
+                }
+            }
+            return
+        }
         val preview = mergePreviews.lastOrNull { it.target.id == (target as? DropTarget.Merge)?.target?.id && !it.released }
         if (preview == null) resetMerge() else preview.phase = MergePhase.Released
         hoverJob?.cancel()
@@ -820,7 +922,14 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         val dock = dockSurfaceCoords?.takeIf { it.isAttached }?.boundsInRoot()?.let {
             androidx.compose.ui.geometry.Rect(viewport.left, it.top, viewport.right, viewport.bottom)
         }
-        when (dropLayerAt(p, viewport, folderPanelBounds.takeIf { openFolder != null }, dock)) {
+        val panel = folderPanelBounds.takeIf { openFolder != null }
+        val inPanel = panel?.contains(p) == true || panel?.contains(s.pointer) == true
+        if (!inPanel) {
+            dockActionAt(s.pointer, dockDropConfig(s), dock, removeZoneBounds, uninstallZoneBounds)?.let {
+                return DropTarget.Action(it)
+            }
+        }
+        when (dropLayerAt(p, viewport, panel, dock)) {
             DropLayer.Panel -> {
                 if (s.content !is AppContent) return null
                 val id = openFolder ?: return null
@@ -972,3 +1081,4 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
 
 private const val FLICK = 400f
 private const val KEYBOARD_AT = 0.3f
+private const val UNDO_TIMEOUT_MS = 5000L
