@@ -124,9 +124,12 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, modifier: Modifier
     val lift = keyboardLift()
     val statusBars = WindowInsets.statusBars
 
-    fun launch(t: Target, bounds: android.graphics.Rect?) = when (t) {
-        is Target.App -> state.actions.launchApp(t.app, bounds)
-        is Target.Shortcut -> state.actions.launchShortcut(t.s.pkg, t.s.id, t.s.user, bounds)
+    fun launch(t: Target, bounds: android.graphics.Rect?) {
+        state.lastLaunchedTarget = null
+        when (t) {
+            is Target.App -> state.actions.launchApp(t.app, bounds)
+            is Target.Shortcut -> state.actions.launchShortcut(t.s.pkg, t.s.id, t.s.user, bounds)
+        }
     }
 
     fun launchBest() {
@@ -377,7 +380,10 @@ private fun AllApps(state: LauncherState, searchable: Searchable) {
             var iconCenter by remember { mutableStateOf<Offset?>(null) }
             val callbacks = remember(app) {
                 ItemGestureCallbacks(
-                    onTap = { b -> state.actions.launchApp(app, b) },
+                    onTap = { b ->
+                        state.lastLaunchedTarget = null
+                        state.actions.launchApp(app, b)
+                    },
                     onLongPress = { b -> state.showSearchMenu(AppContent(app.key), b) },
                     onDragStart = { pointer, b ->
                         val c = iconCenter ?: b.center

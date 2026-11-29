@@ -613,7 +613,10 @@ private fun IconTile(state: LauncherState, item: HomeItem, iconSize: Dp, modifie
         ItemGestureCallbacks(
             onTap = { bounds ->
                 if (state.hasItemSelection || state.menu != null) state.dismissOverlays()
-                else state.launch(item.content, bounds)
+                else {
+                    state.lastLaunchedTarget = GestureTargetId.Item(item.id)
+                    state.launch(item.content, bounds)
+                }
             },
             onLongPress = { bounds -> state.showItemMenu(item, iconCoords?.takeIf { it.isAttached }?.boundsInRoot() ?: bounds) },
             onDragStart = { pointer, bounds ->
@@ -625,7 +628,13 @@ private fun IconTile(state: LauncherState, item: HomeItem, iconSize: Dp, modifie
             onDragCancel = state::cancelDrag,
         )
     }
-    DisposableEffect(item.id) { onDispose { state.appIconBounds.remove(item.id); state.appIconMeasurements.remove(item.id) } }
+    DisposableEffect(item.id) {
+        onDispose {
+            state.appIconBounds.remove(item.id)
+            state.shortcutIconBounds.remove(item.id)
+            state.appIconMeasurements.remove(item.id)
+        }
+    }
     val ready = state.mergeReady == item.id
     val previewing = state.mergePreviews.any { it.target.id == item.id }
     val label = if (content is ShortcutContent) shortcut?.label ?: content.label else app?.label.orEmpty()
@@ -639,11 +648,14 @@ private fun IconTile(state: LauncherState, item: HomeItem, iconSize: Dp, modifie
                 if (content is AppContent) {
                     state.appIconBounds[item.id] = it.boundsInRoot()
                     state.appIconMeasurements[item.id] = item to state.feedScroll.value
+                } else if (content is ShortcutContent) {
+                    state.shortcutIconBounds[item.id] = it.boundsInRoot()
                 }
             }) {
                 if (content is ShortcutContent) Box(Modifier.scale(scale)) { ShortcutIcon(state, shortcut, app, iconSize) }
                 else AppIcon(app?.icon, iconSize, Modifier.graphicsLayer {
-                    alpha = if (previewing) 0f else if (app == null) 0.35f else 1f
+                    val gestureHidden = state.gestureHiddenTarget == GestureTargetId.Item(item.id)
+                    alpha = if (previewing || gestureHidden) 0f else if (app == null) 0.35f else 1f
                     scaleX = scale
                     scaleY = scaleX
                 })
@@ -693,7 +705,15 @@ fun ShortcutIcon(state: LauncherState, shortcut: app.foyer.data.ShortcutEntry?, 
 private fun WidgetTile(state: LauncherState, item: HomeItem, content: WidgetContent, modifier: Modifier) {
     val graph = state.graph
     val info = remember(content.widgetId) { graph.widgetManager.getAppWidgetInfo(content.widgetId) }
-    BoxWithConstraints(modifier.padding(WIDGET_INSET).clipToBounds()) {
+    DisposableEffect(item.id) { onDispose { state.widgetBounds.remove(item.id) } }
+    BoxWithConstraints(
+        modifier
+            .padding(WIDGET_INSET)
+            .onGloballyPositioned {
+                state.widgetBounds[item.id] = Rect(it.localToRoot(Offset.Zero), Size(it.size.width.toFloat(), it.size.height.toFloat()))
+            }
+            .clipToBounds(),
+    ) {
         if (info == null) {
             Box(
                 Modifier

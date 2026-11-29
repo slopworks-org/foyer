@@ -22,8 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -71,6 +73,15 @@ fun FoyerRoot(state: LauncherState) {
     val lift = keyboardLift()
 
     FoyerTheme(themedIcons = layout.settings.themedIcons) {
+        val dark = isSystemInDarkTheme()
+        val colors = MaterialTheme.colorScheme
+        SideEffect {
+            state.themedIconPalette = ThemedIconPalette(
+                enabled = layout.settings.themedIcons,
+                background = (if (dark) colors.surfaceContainerHighest else colors.primaryContainer).toArgb(),
+                foreground = (if (dark) colors.primary else colors.onPrimaryContainer).toArgb(),
+            )
+        }
         CompositionLocalProvider(LocalOverscrollFactory provides null) {
             Box(
                 Modifier

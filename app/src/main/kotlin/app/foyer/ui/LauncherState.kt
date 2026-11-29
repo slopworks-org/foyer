@@ -289,8 +289,13 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     private var hoverJob: kotlinx.coroutines.Job? = null
     private var hoverFolder: Long? = null
     val appIconBounds = mutableStateMapOf<Long, androidx.compose.ui.geometry.Rect>()
+    val shortcutIconBounds = mutableStateMapOf<Long, androidx.compose.ui.geometry.Rect>()
+    val widgetBounds = mutableStateMapOf<Long, androidx.compose.ui.geometry.Rect>()
     // Bounds must belong to the currently measured layout, not a previous scroll/reflow.
     internal val appIconMeasurements = mutableMapOf<Long, Pair<HomeItem, Int>>()
+    var gestureHiddenTarget by mutableStateOf<GestureTargetId?>(null)
+    var lastLaunchedTarget: GestureTargetId? = null
+    var themedIconPalette = ThemedIconPalette()
     val mergeReady get() = mergeIntent.candidate
     internal var mergeFeedback: ((Boolean) -> Unit)? = null
     internal var platformMergeFeedback: (Boolean) -> Unit = {}
@@ -469,6 +474,39 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
             is FolderContent -> Unit
             is WidgetContent -> Unit
         }
+    }
+
+    /** Finds the visible home icon, folder or widget to animate a closing app back into. */
+    fun resolveGestureReturn(component: android.content.ComponentName, user: UserHandle): GestureReturnTarget? {
+        val root = rootCoords?.takeIf { it.isAttached } ?: return null
+        val screen = androidx.compose.ui.geometry.Rect(0f, 0f, root.size.width.toFloat(), root.size.height.toFloat())
+        val feedTop = viewportCoords?.takeIf { it.isAttached }?.boundsInRoot()?.top?.coerceAtLeast(0f) ?: 0f
+        val dockTop = dockSurfaceCoords?.takeIf { it.isAttached && searchProgress.value <= 0.001f }
+            ?.boundsInRoot()?.top
+            ?: (dockRowBottomPx - dockContentPx).takeIf { it > 0f }
+            ?: screen.bottom
+        val bounds = ReturnBounds(
+            appIcons = appIconBounds,
+            shortcutIcons = shortcutIconBounds,
+            folderSurfaces = folderSurfaceBounds,
+            memberIcons = memberBounds,
+            widgets = widgetBounds,
+            feedViewportTop = feedTop,
+            feedViewportBottom = dockTop.coerceAtMost(screen.bottom),
+            screenRect = screen,
+        )
+        return resolveGestureReturnTarget(
+            pkg = component.packageName,
+            cls = component.className,
+            userSerial = graph.apps.serialOf(user),
+            layout = layout,
+            bounds = bounds,
+            lastLaunched = lastLaunchedTarget,
+            widgetUserSerial = { id ->
+                graph.widgetManager.getAppWidgetInfo(id)?.profile?.let(graph.apps::serialOf)
+            },
+            iconForApp = { key -> searchable.apps["a/$key"]?.icon },
+        )
     }
 
     fun appFor(content: Content): AppInfo? {
