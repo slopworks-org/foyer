@@ -9,12 +9,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.Dp
 import app.foyer.data.ShortcutEntry
-import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -346,7 +342,10 @@ private class WidgetCatalog(val groups: List<ProviderGroup>, val index: SearchIn
 @Composable
 fun WidgetPicker(state: LauncherState) {
     val at = state.widgetPickerAt ?: return
-    val back = predictiveBackLayer { state.widgetPickerAt = null }
+    val back = rememberPredictiveBackState()
+    PredictiveBackHandler(enabled = !back.committing) { events ->
+        back.collect(events) { state.widgetPickerAt = null }
+    }
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val catalog by produceState<WidgetCatalog?>(null) {
@@ -382,11 +381,13 @@ fun WidgetPicker(state: LauncherState) {
         val groups = c.groups.associateBy { it.key }
         byGroup.mapNotNull { (key, list) -> groups[key]?.let { ProviderGroup(key, it.label, it.icon, list) } }
     }
+    PredictiveBackScrim(back, overHome = true)
     Box(
-        back
+        Modifier
             .fillMaxSize()
+            .predictiveBackClosing(back)
             .background(colors.surfaceContainerLow)
-            .pointerInput(Unit) { detectTapGestures { } },
+            .then(if (!back.committing) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier),
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Text(
@@ -577,58 +578,110 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
     var updatesOpen by remember { mutableStateOf(false) }
     val mainScroll = rememberScrollState()
     val updatesScroll = rememberScrollState()
-    fun closePage() { if (updatesOpen) updatesOpen = false else state.settingsOpen = false }
-    val back = androidx.compose.runtime.key(updatesOpen) { predictiveBackLayer(::closePage) }
+    val settingsBack = rememberPredictiveBackState()
+    val updatesBack = rememberPredictiveBackState()
     val colors = MaterialTheme.colorScheme
     fun edit(f: (Settings) -> Settings) = state.graph.layout.edit { it.copy(settings = f(it.settings)) }
+
+    PredictiveBackHandler(enabled = (!updatesOpen || updatesBack.committing) && !settingsBack.committing) { events ->
+        if (updatesOpen) updatesBack.finishImmediately { updatesOpen = false }
+        settingsBack.collect(events) { state.settingsOpen = false }
+    }
+    PredictiveBackHandler(enabled = updatesOpen && !updatesBack.committing) { events ->
+        updatesBack.collect(events) { updatesOpen = false }
+    }
+
     UpdateSettings(onChoice = { enabled -> edit { it.copy(updateChecks = enabled) } }) { update, actions ->
-        Box(back.fillMaxSize().background(colors.surfaceContainerLow).pointerInput(Unit) { detectTapGestures { } }) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 8.dp)) {
-                Row(Modifier.padding(top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (updatesOpen) {
-                        androidx.compose.material3.IconButton(onClick = { updatesOpen = false }) {
-                            Icon(MenuIcons.ArrowBack, contentDescription = stringResource(R.string.updates_back), tint = colors.onSurface)
+        Box(Modifier.fillMaxSize()) {
+            PredictiveBackScrim(settingsBack, overHome = true)
+            Box(Modifier.fillMaxSize().predictiveBackClosing(settingsBack)) {
+                if (!updatesOpen || updatesBack.isActive) {
+                    Box(Modifier.fillMaxSize().background(colors.surfaceContainerLow)) {
+                        SettingsPage(
+                            title = stringResource(R.string.action_settings),
+                            onBack = null,
+                            swallowTaps = !settingsBack.committing,
+                            modifier = Modifier.predictiveBackEntering(updatesBack),
+                        ) {
+                            Column(Modifier.weight(1f).verticalScroll(mainScroll)) {
+                                if (!state.isDefaultHome) {
+                                    DefaultHomeBanner(state.actions::requestDefaultHome,
+                                        Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp))
+                                }
+                                if (settings.updateChecks == null) {
+                                    UpdateConsentBanner(actions.choose, Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp))
+                                }
+                                SettingSwitch(stringResource(R.string.settings_themed_icons), null, settings.themedIcons) {
+                                    edit { s -> s.copy(themedIcons = it) }
+                                }
+                                SettingSwitch(stringResource(R.string.settings_app_labels), null, settings.showAppLabels) {
+                                    edit { s -> s.copy(showAppLabels = it) }
+                                }
+                                SettingSwitch(stringResource(R.string.settings_four_column_grid), null, settings.columns == 4) { fourColumns ->
+                                    state.graph.layout.edit { Edits.setColumns(it, if (fourColumns) 4 else 5) }
+                                }
+                                UpdatePreference(settings.updateChecks == true, {
+                                    updatesBack.finishImmediately { updatesOpen = false }
+                                    updatesOpen = true
+                                }, actions.choose)
+                                SettingRow(stringResource(R.string.action_wallpaper_style), null) { state.actions.wallpaper() }
+                            }
+                            Text(
+                                stringResource(R.string.settings_version, stringResource(R.string.app_name), update.installed),
+                                color = colors.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(16.dp),
+                            )
                         }
+                        PredictiveBackScrim(updatesBack, overHome = false)
                     }
-                    Text(
-                        stringResource(if (updatesOpen) R.string.updates_title else R.string.action_settings),
-                        style = MaterialTheme.typography.headlineMedium, color = colors.onSurface,
-                        modifier = Modifier.padding(start = if (updatesOpen) 8.dp else 16.dp, top = 8.dp),
-                    )
                 }
                 if (updatesOpen) {
-                    UpdateSettingsContent(settings.updateChecks == true, update, actions.choose, actions.check,
-                        actions.download, actions.notifications,
-                        Modifier.weight(1f).verticalScroll(updatesScroll).padding(bottom = 16.dp))
-                } else {
-                    Column(Modifier.weight(1f).verticalScroll(mainScroll)) {
-                        if (!state.isDefaultHome) {
-                            DefaultHomeBanner(state.actions::requestDefaultHome,
-                                Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp))
-                        }
-                        if (settings.updateChecks == null) {
-                            UpdateConsentBanner(actions.choose, Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp))
-                        }
-                        SettingSwitch(stringResource(R.string.settings_themed_icons), null, settings.themedIcons) {
-                            edit { s -> s.copy(themedIcons = it) }
-                        }
-                        SettingSwitch(stringResource(R.string.settings_app_labels), null, settings.showAppLabels) {
-                            edit { s -> s.copy(showAppLabels = it) }
-                        }
-                        SettingSwitch(stringResource(R.string.settings_four_column_grid), null, settings.columns == 4) { fourColumns ->
-                            state.graph.layout.edit { Edits.setColumns(it, if (fourColumns) 4 else 5) }
-                        }
-                        UpdatePreference(settings.updateChecks == true, { updatesOpen = true }, actions.choose)
-                        SettingRow(stringResource(R.string.action_wallpaper_style), null) { state.actions.wallpaper() }
+                    SettingsPage(
+                        title = stringResource(R.string.updates_title),
+                        onBack = { updatesBack.commit { updatesOpen = false } },
+                        swallowTaps = !updatesBack.committing,
+                        modifier = Modifier.predictiveBackClosing(updatesBack),
+                    ) {
+                        UpdateSettingsContent(settings.updateChecks == true, update, actions.choose, actions.check,
+                            actions.download, actions.notifications,
+                            Modifier.weight(1f).verticalScroll(updatesScroll).padding(bottom = 16.dp))
                     }
-                    Text(
-                        stringResource(R.string.settings_version, stringResource(R.string.app_name), update.installed),
-                        color = colors.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(16.dp),
-                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(
+    title: String,
+    onBack: (() -> Unit)?,
+    swallowTaps: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(colors.surfaceContainerLow)
+            .then(if (swallowTaps) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier),
+    ) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 8.dp)) {
+            Row(Modifier.padding(top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) {
+                    androidx.compose.material3.IconButton(onClick = onBack) {
+                        Icon(MenuIcons.ArrowBack, contentDescription = stringResource(R.string.updates_back), tint = colors.onSurface)
+                    }
+                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineMedium, color = colors.onSurface,
+                    modifier = Modifier.padding(start = if (onBack != null) 8.dp else 16.dp, top = 8.dp),
+                )
+            }
+            content()
         }
     }
 }
@@ -692,38 +745,5 @@ private fun SettingRow(title: String, subtitle: String?, onClick: () -> Unit) {
     ) {
         Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp)
         subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
-    }
-}
-
-/**
- * Material predictive back for a full-screen panel: it shrinks and leans toward the swipe
- * edge while the gesture is in progress, then closes on commit or springs back on cancel.
- */
-@Composable
-private fun predictiveBackLayer(onBack: () -> Unit): Modifier {
-    val progress = remember { Animatable(0f) }
-    var fromLeft by remember { mutableStateOf(true) }
-    val scope = rememberCoroutineScope()
-    PredictiveBackHandler { events ->
-        try {
-            events.collect { e ->
-                fromLeft = e.swipeEdge == BackEventCompat.EDGE_LEFT
-                progress.snapTo(e.progress)
-            }
-            onBack()
-        } catch (c: CancellationException) {
-            scope.launch { progress.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)) }
-            throw c
-        }
-    }
-    val shift = with(LocalDensity.current) { 24.dp.toPx() }
-    return Modifier.graphicsLayer {
-        val p = progress.value
-        val s = 1f - 0.1f * p
-        scaleX = s
-        scaleY = s
-        translationX = (if (fromLeft) 1f else -1f) * shift * p
-        shape = RoundedCornerShape(32.dp * p)
-        clip = p > 0f
     }
 }
