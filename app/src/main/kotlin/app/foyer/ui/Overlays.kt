@@ -2,18 +2,26 @@ package app.foyer.ui
 
 import android.appwidget.AppWidgetProviderInfo
 import android.graphics.drawable.Drawable
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import app.foyer.data.ShortcutEntry
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
@@ -71,13 +80,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -105,6 +111,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.Collator
 import kotlin.math.roundToInt
@@ -115,8 +123,71 @@ private val MENU_WIDTH = 216.dp
 private val MENU_OUTER_CORNER = 24.dp
 private val MENU_INNER_CORNER = 6.dp
 private val MENU_ROW = 52.dp
+private val MENU_CARD_VERTICAL_PAD = 4.dp
+private val MENU_CARD_SPACING = 3.dp
 private val TAIL_W = 16.dp
 private val TAIL_H = 8.dp
+private val MENU_TRAVEL = 10.dp
+
+internal const val MENU_MIN_SCALE = 0.76f
+internal const val MENU_OPEN_ALPHA_MS = 130
+internal const val MENU_CLOSE_SCALE_MS = 180
+internal const val MENU_CLOSE_ALPHA_MS = 160
+internal const val MENU_CARD_FOLDED_OUT_MS = 65
+internal const val MENU_CARD_EXPANDED_IN_DELAY_MS = 75
+internal const val MENU_CARD_EXPANDED_IN_MS = 190
+internal const val MENU_CARD_EXPANDED_OUT_MS = 150
+internal const val MENU_CARD_FOLDED_IN_DELAY_MS = 185
+internal const val MENU_CARD_FOLDED_IN_MS = 130
+internal const val MENU_CARD_MIN_HEIGHT_FRACTION = 0.88f
+
+private const val CARD_FOLDED = "folded"
+private const val CARD_EXPANDED = "expanded"
+
+internal data class MenuPopupTransform(val scale: Float, val translationY: Float, val alpha: Float)
+
+internal fun menuInitialHeight(shortcutsCount: Int, actionsCount: Int): Dp {
+    val hasShortcuts = shortcutsCount > 0
+    val hasActions = actionsCount > 0
+    if (!hasShortcuts && !hasActions) return 0.dp
+    val cardPad = MENU_CARD_VERTICAL_PAD * 2
+    val openRows = if (hasShortcuts) shortcutsCount else actionsCount
+    val openCard = MENU_ROW * openRows + cardPad
+    val foldedCard = if (hasShortcuts && hasActions) MENU_ROW + cardPad + MENU_CARD_SPACING else 0.dp
+    return openCard + foldedCard + TAIL_H + MENU_CARD_SPACING
+}
+
+internal fun menuCardHeightPx(foldedHeightPx: Int, expandedHeightPx: Int, expand: Float): Int {
+    val raw = foldedHeightPx + (expandedHeightPx - foldedHeightPx) * expand
+    val floor = minOf(foldedHeightPx, expandedHeightPx) * MENU_CARD_MIN_HEIGHT_FRACTION
+    return raw.coerceAtLeast(floor).roundToInt()
+}
+
+internal fun menuPopupY(
+    anchorTop: Float,
+    anchorBottom: Float,
+    popupHeight: Float,
+    screenHeight: Float,
+    gap: Float,
+    margin: Float,
+    above: Boolean,
+): Float = (if (above) anchorTop - gap - popupHeight else anchorBottom + gap)
+    .coerceIn(margin, (screenHeight - popupHeight - margin).coerceAtLeast(margin))
+
+internal fun menuPopupTransform(
+    scaleProgress: Float,
+    alphaProgress: Float,
+    travelPx: Float,
+    above: Boolean,
+): MenuPopupTransform {
+    val scale = MENU_MIN_SCALE + (1f - MENU_MIN_SCALE) * scaleProgress
+    val dir = if (above) 1f else -1f
+    return MenuPopupTransform(
+        scale = scale,
+        translationY = (1f - scaleProgress) * travelPx * dir,
+        alpha = alphaProgress.coerceIn(0f, 1f),
+    )
+}
 
 /**
  * Long-press popup, Pixel Launcher style: shortcuts and actions are two stacked cards, one open
@@ -125,23 +196,59 @@ private val TAIL_H = 8.dp
  */
 @Composable
 fun MenuOverlay(state: LauncherState) {
-    val spec = state.menu ?: return
-    BackHandler { state.menu = null }
+    val active = state.menu
+    var rendered by remember { mutableStateOf<MenuSpec?>(null) }
+    if (active != null && active !== rendered) rendered = active
+    val spec = rendered ?: return
+    val visible = active === spec
+    BackHandler(enabled = visible) { state.menu = null }
+
+    key(spec) {
+        MenuPopupContent(
+            state = state,
+            spec = spec,
+            visible = visible,
+            onDismissed = {
+                if (state.menu == null && rendered === spec) rendered = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun MenuPopupContent(
+    state: LauncherState,
+    spec: MenuSpec,
+    visible: Boolean,
+    onDismissed: () -> Unit,
+) {
     val density = LocalDensity.current
-    val appear = remember(spec) { Animatable(0f) }
-    LaunchedEffect(spec) { appear.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)) }
-    var measured by remember(spec) { mutableStateOf(IntSize.Zero) }
-    // Chosen once, so swapping the cards never flips the popup to the other side of the icon.
-    var above by remember(spec) { mutableStateOf<Boolean?>(null) }
-    var shortcutsOpen by remember(spec) { mutableStateOf(true) }
+    val scaleAnim = remember { Animatable(0f) }
+    val alphaAnim = remember { Animatable(0f) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            coroutineScope {
+                launch { scaleAnim.animateTo(1f, spring(dampingRatio = 0.76f, stiffness = 480f)) }
+                launch { alphaAnim.animateTo(1f, tween(MENU_OPEN_ALPHA_MS, easing = LinearOutSlowInEasing)) }
+            }
+        } else {
+            coroutineScope {
+                launch { scaleAnim.animateTo(0f, tween(MENU_CLOSE_SCALE_MS, easing = FastOutLinearInEasing)) }
+                launch { alphaAnim.animateTo(0f, tween(MENU_CLOSE_ALPHA_MS, easing = FastOutLinearInEasing)) }
+            }
+            onDismissed()
+        }
+    }
+    var shortcutsOpen by remember { mutableStateOf(true) }
 
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             // For a selected widget, let touches outside the menu pass through to the resize
             // handles and frame underneath instead of requiring an extra dismiss tap first.
+            // Stop intercepting immediately once closing so outside taps go straight through.
             .then(
-                if (!state.hasItemSelection) {
+                if (visible && !state.hasItemSelection) {
                     Modifier.pointerInput(spec) { detectTapGestures { state.menu = null } }
                 } else Modifier,
             ),
@@ -150,24 +257,27 @@ fun MenuOverlay(state: LauncherState) {
         val screenH = with(density) { maxHeight.toPx() }
         val margin = with(density) { 12.dp.toPx() }
         val gap = with(density) { 6.dp.toPx() }
+        val menuW = with(density) { MENU_WIDTH.toPx() }
+        val travelPx = with(density) { MENU_TRAVEL.toPx() }
         val a = if (spec.onIcon) {
             val half = with(density) { state.iconSize.toPx() } / 2f
             Rect(spec.anchor.center.x - half, spec.anchor.center.y - half, spec.anchor.center.x + half, spec.anchor.center.y + half)
         } else spec.anchor
-        val s = measured
-        if (above == null && s != IntSize.Zero) above = a.top - gap - s.height > margin * 4
-        val up = above ?: true
-        val x = when {
-            a.left + s.width <= screenW - margin -> a.left
-            a.right - s.width >= margin -> a.right - s.width
-            else -> a.center.x - s.width / 2f
-        }.coerceIn(margin, (screenW - s.width - margin).coerceAtLeast(margin))
-        val y = (if (up) a.top - gap - s.height else a.bottom + gap)
-            .coerceIn(margin, (screenH - s.height - margin).coerceAtLeast(margin))
-        val tailX = with(density) { (a.center.x - x).toDp() }
 
         val shortcuts = spec.shortcuts.takeIf { it.isNotEmpty() }
         val actions = spec.actions.takeIf { it.isNotEmpty() }
+        val initialHeightPx = remember(spec, density) {
+            with(density) { menuInitialHeight(shortcuts?.size ?: 0, actions?.size ?: 0).toPx() }
+        }
+        // Chosen once, so swapping the cards never flips the popup to the other side of the icon.
+        val up = remember(spec) { a.top - gap - initialHeightPx > margin * 4 }
+        val x = when {
+            a.left + menuW <= screenW - margin -> a.left
+            a.right - menuW >= margin -> a.right - menuW
+            else -> a.center.x - menuW / 2f
+        }.coerceIn(margin, (screenW - menuW - margin).coerceAtLeast(margin))
+        val tailX = with(density) { (a.center.x - x).toDp() }
+
         // Top to bottom; the shortcuts card is the one next to the icon.
         val cards = buildList {
             if (up) { if (actions != null) add(false); if (shortcuts != null) add(true) }
@@ -176,37 +286,64 @@ fun MenuOverlay(state: LauncherState) {
 
         Column(
             Modifier
-                .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                // Place synchronously from this frame's measured height so card expansion never
+                // shifts the anchor edge a frame late.
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val y = menuPopupY(a.top, a.bottom, placeable.height.toFloat(), screenH, gap, margin, up)
+                    layout(placeable.width, placeable.height) {
+                        placeable.place(x.roundToInt(), y.roundToInt())
+                    }
+                }
                 .width(MENU_WIDTH)
-                .onSizeChanged { measured = it }
                 .graphicsLayer {
-                    alpha = if (s == IntSize.Zero) 0f else appear.value.coerceIn(0f, 1f)
-                    val sc = 0.85f + 0.15f * appear.value
-                    scaleX = sc
-                    scaleY = sc
+                    val t = menuPopupTransform(scaleAnim.value, alphaAnim.value, travelPx, up)
+                    alpha = t.alpha
+                    scaleX = t.scale
+                    scaleY = t.scale
+                    translationY = t.translationY
                     transformOrigin = TransformOrigin(
                         (tailX.value / MENU_WIDTH.value).coerceIn(0f, 1f),
                         if (up) 1f else 0f,
                     )
                 }
-                .pointerInput(Unit) { detectTapGestures { } } // swallow taps between the cards
-                .animateContentSize(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+                .then(
+                    if (visible) Modifier.pointerInput(spec) { detectTapGestures { } } else Modifier,
+                ),
+            verticalArrangement = Arrangement.spacedBy(MENU_CARD_SPACING),
         ) {
             if (!up) MenuTail(tailX, pointsUp = true)
             cards.forEachIndexed { i, isShortcuts ->
                 val top = if (i == 0) MENU_OUTER_CORNER else MENU_INNER_CORNER
                 val bottom = if (i == cards.lastIndex) MENU_OUTER_CORNER else MENU_INNER_CORNER
-                val open = cards.size == 1 || isShortcuts == shortcutsOpen
-                MenuCard(top, bottom) {
-                    when {
-                        !open -> MenuFoldedHeader(stringResource(if (isShortcuts) R.string.menu_shortcuts else R.string.menu_actions)) { shortcutsOpen = isShortcuts }
-                        isShortcuts -> for (sc in shortcuts!!) MenuShortcutRow(state, sc)
-                        else -> for (action in actions!!) MenuActionRow(action) {
-                            state.menu = null
-                            action.onClick()
+                val expandedContent: @Composable (Boolean) -> Unit = { interactive ->
+                    Column(Modifier.fillMaxWidth()) {
+                        if (isShortcuts) {
+                            for (sc in shortcuts!!) MenuShortcutRow(state, sc, interactive)
+                        } else {
+                            for (action in actions!!) MenuActionRow(action, interactive) {
+                                state.menu = null
+                                action.onClick()
+                            }
                         }
                     }
+                }
+                if (cards.size == 1) {
+                    MenuCard(top, bottom) { expandedContent(visible) }
+                } else {
+                    val open = isShortcuts == shortcutsOpen
+                    AnimatedMenuCard(
+                        top = top,
+                        bottom = bottom,
+                        open = open,
+                        folded = {
+                            MenuFoldedHeader(
+                                title = stringResource(if (isShortcuts) R.string.menu_shortcuts else R.string.menu_actions),
+                                enabled = visible && !open,
+                            ) { shortcutsOpen = isShortcuts }
+                        },
+                        expanded = { expandedContent(visible && open) },
+                    )
                 }
             }
             if (up) MenuTail(tailX, pointsUp = false)
@@ -221,17 +358,101 @@ private fun MenuCard(top: Dp, bottom: Dp, content: @Composable () -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(top, top, bottom, bottom))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(vertical = 4.dp),
+            .padding(vertical = MENU_CARD_VERTICAL_PAD),
     ) { content() }
+}
+
+/**
+ * Stacked card that morphs between its folded header and expanded row list: height springs between
+ * the two measured sizes while the leaving content clears before the incoming content fades in.
+ */
+@Composable
+private fun AnimatedMenuCard(
+    top: Dp,
+    bottom: Dp,
+    open: Boolean,
+    folded: @Composable () -> Unit,
+    expanded: @Composable () -> Unit,
+) {
+    val transition = updateTransition(targetState = open, label = "menuCard")
+    val expand by transition.animateFloat(
+        transitionSpec = { spring(dampingRatio = 0.80f, stiffness = 380f) },
+        label = "expand",
+    ) { if (it) 1f else 0f }
+    val foldedAlpha by transition.animateFloat(
+        transitionSpec = {
+            if (targetState) tween(MENU_CARD_FOLDED_OUT_MS, easing = FastOutLinearInEasing)
+            else tween(MENU_CARD_FOLDED_IN_MS, delayMillis = MENU_CARD_FOLDED_IN_DELAY_MS, easing = LinearOutSlowInEasing)
+        },
+        label = "foldedAlpha",
+    ) { if (it) 0f else 1f }
+    val expandedAlpha by transition.animateFloat(
+        transitionSpec = {
+            if (targetState) tween(MENU_CARD_EXPANDED_IN_MS, delayMillis = MENU_CARD_EXPANDED_IN_DELAY_MS, easing = LinearOutSlowInEasing)
+            else tween(MENU_CARD_EXPANDED_OUT_MS, easing = FastOutLinearInEasing)
+        },
+        label = "expandedAlpha",
+    ) { if (it) 1f else 0f }
+
+    val transitioning = transition.currentState != transition.targetState
+    val showFolded = !open || transitioning || foldedAlpha > 0f
+    val showExpanded = open || transitioning || expandedAlpha > 0f
+
+    Layout(
+        content = {
+            if (showFolded) {
+                Box(
+                    Modifier
+                        .layoutId(CARD_FOLDED)
+                        .fillMaxWidth()
+                        .padding(vertical = MENU_CARD_VERTICAL_PAD)
+                        .graphicsLayer { alpha = foldedAlpha.coerceIn(0f, 1f) },
+                ) { folded() }
+            }
+            if (showExpanded) {
+                Box(
+                    Modifier
+                        .layoutId(CARD_EXPANDED)
+                        .fillMaxWidth()
+                        .padding(vertical = MENU_CARD_VERTICAL_PAD)
+                        .graphicsLayer { alpha = expandedAlpha.coerceIn(0f, 1f) },
+                ) { expanded() }
+            }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(top, top, bottom, bottom))
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+    ) { measurables, constraints ->
+        val childConstraints = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+        val foldedPlaceable = measurables.firstOrNull { it.layoutId == CARD_FOLDED }?.measure(childConstraints)
+        val expandedPlaceable = measurables.firstOrNull { it.layoutId == CARD_EXPANDED }?.measure(childConstraints)
+        val height = when {
+            foldedPlaceable != null && expandedPlaceable != null ->
+                menuCardHeightPx(foldedPlaceable.height, expandedPlaceable.height, expand)
+            expandedPlaceable != null -> expandedPlaceable.height
+            foldedPlaceable != null -> foldedPlaceable.height
+            else -> 0
+        }
+        layout(constraints.maxWidth, height) {
+            if (expandedPlaceable != null && expandedAlpha > 0f) {
+                expandedPlaceable.placeRelative(0, 0)
+            }
+            if (foldedPlaceable != null && foldedAlpha > 0f) {
+                val foldedY = ((height - foldedPlaceable.height) / 2).coerceAtMost(0)
+                foldedPlaceable.placeRelative(0, foldedY)
+            }
+        }
+    }
 }
 
 /** The folded card: its title and a chip that opens it (and folds the other one). */
 @Composable
-private fun MenuFoldedHeader(title: String, onOpen: () -> Unit) {
+private fun MenuFoldedHeader(title: String, enabled: Boolean, onOpen: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .onTap(onOpen)
+            .clickable(enabled = enabled, onClick = onOpen)
             .height(MENU_ROW)
             .padding(start = 18.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -250,11 +471,11 @@ private fun MenuFoldedHeader(title: String, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun MenuShortcutRow(state: LauncherState, sc: ShortcutEntry) {
+private fun MenuShortcutRow(state: LauncherState, sc: ShortcutEntry, enabled: Boolean) {
     Row(
         Modifier
             .fillMaxWidth()
-            .onTap {
+            .clickable(enabled = enabled) {
                 state.menu = null
                 state.actions.launchShortcut(sc.pkg, sc.id, sc.user, null)
             }
@@ -277,7 +498,7 @@ private fun MenuShortcutRow(state: LauncherState, sc: ShortcutEntry) {
             Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .onTap {
+                .clickable(enabled = enabled) {
                     state.menu = null
                     state.pinShortcut(sc)
                 },
@@ -297,11 +518,11 @@ private fun MenuShortcutRow(state: LauncherState, sc: ShortcutEntry) {
 }
 
 @Composable
-private fun MenuActionRow(action: MenuAction, onClick: () -> Unit) {
+private fun MenuActionRow(action: MenuAction, enabled: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .onTap(onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .height(MENU_ROW)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -318,7 +539,7 @@ private fun MenuTail(centerX: Dp, pointsUp: Boolean) {
     val color = MaterialTheme.colorScheme.surfaceContainer
     val visible = centerX in (TAIL_W / 2 + 12.dp)..(MENU_WIDTH - TAIL_W / 2 - 12.dp)
     // Overlap the card by the column spacing so the tail joins it.
-    Canvas(Modifier.fillMaxWidth().height(TAIL_H).offset(y = if (pointsUp) 3.dp else (-3).dp)) {
+    Canvas(Modifier.fillMaxWidth().height(TAIL_H).offset(y = if (pointsUp) MENU_CARD_SPACING else -MENU_CARD_SPACING)) {
         if (!visible) return@Canvas
         val cx = centerX.toPx()
         val hw = TAIL_W.toPx() / 2
