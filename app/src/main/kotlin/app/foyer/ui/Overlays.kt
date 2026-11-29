@@ -115,17 +115,23 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.Collator
+import kotlin.math.acos
+import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private fun Modifier.onTap(action: () -> Unit) = pointerInput(action) { detectTapGestures { action() } }
 
-private val MENU_WIDTH = 216.dp
-private val MENU_CARD_CORNER = 28.dp
+internal val MENU_WIDTH = 216.dp
+internal val MENU_CARD_CORNER = 28.dp
 private val MENU_ROW = 52.dp
 private val MENU_CARD_VERTICAL_PAD = 4.dp
 private val MENU_CARD_SPACING = 4.dp
-private val TAIL_W = 16.dp
-private val TAIL_H = 8.dp
+internal val TAIL_W = 12.dp
+internal val TAIL_H = 8.dp
+private val TAIL_TIP_RADIUS = 2.dp
+private val TAIL_OVERLAP = 1.dp
+internal val TAIL_MIN_INSET = MENU_CARD_CORNER + TAIL_W / 2
 private val MENU_TRAVEL = 10.dp
 
 internal const val MENU_MIN_SCALE = 0.76f
@@ -160,6 +166,39 @@ internal fun menuCardHeightPx(foldedHeightPx: Int, expandedHeightPx: Int, expand
     val raw = foldedHeightPx + (expandedHeightPx - foldedHeightPx) * expand
     val floor = minOf(foldedHeightPx, expandedHeightPx) * MENU_CARD_MIN_HEIGHT_FRACTION
     return raw.coerceAtLeast(floor).roundToInt()
+}
+
+internal fun menuPopupX(
+    anchorLeft: Float,
+    anchorRight: Float,
+    menuWidth: Float,
+    screenWidth: Float,
+    margin: Float,
+    tailMinInset: Float,
+): Float {
+    val maxX = (screenWidth - menuWidth - margin).coerceAtLeast(margin)
+    val anchorCenterX = (anchorLeft + anchorRight) / 2f
+    // Align to the anchor edge for wide anchors (widgets, large folders), and shift slightly
+    // outward for icons (Launcher3 ArrowPopup style) so the tail meets the card's flat edge.
+    val leftCandidate = minOf(anchorLeft, anchorCenterX - tailMinInset).coerceAtLeast(margin)
+    val rightCandidate = maxOf(anchorRight - menuWidth, anchorCenterX + tailMinInset - menuWidth).coerceAtMost(maxX)
+    return when {
+        leftCandidate + menuWidth <= screenWidth - margin -> leftCandidate
+        rightCandidate >= margin -> rightCandidate
+        else -> anchorCenterX - menuWidth / 2f
+    }.coerceIn(margin, maxX)
+}
+
+internal fun menuTailCenterX(
+    anchorCenterX: Float,
+    popupX: Float,
+    menuWidth: Float,
+    tailMinInset: Float,
+): Float? {
+    val raw = anchorCenterX - popupX
+    if (raw !in 0f..menuWidth) return null
+    val maxInset = (menuWidth - tailMinInset).coerceAtLeast(tailMinInset)
+    return if (tailMinInset <= menuWidth / 2f) raw.coerceIn(tailMinInset, maxInset) else menuWidth / 2f
 }
 
 internal fun menuPopupY(
@@ -270,12 +309,11 @@ private fun MenuPopupContent(
         }
         // Chosen once, so swapping the cards never flips the popup to the other side of the icon.
         val up = remember(spec) { a.top - gap - initialHeightPx > margin * 4 }
-        val x = when {
-            a.left + menuW <= screenW - margin -> a.left
-            a.right - menuW >= margin -> a.right - menuW
-            else -> a.center.x - menuW / 2f
-        }.coerceIn(margin, (screenW - menuW - margin).coerceAtLeast(margin))
-        val tailX = with(density) { (a.center.x - x).toDp() }
+        val tailMinInsetPx = with(density) { TAIL_MIN_INSET.toPx() }
+        val x = menuPopupX(a.left, a.right, menuW, screenW, margin, tailMinInsetPx)
+        val tailCenterPx = menuTailCenterX(a.center.x, x, menuW, tailMinInsetPx)
+        val tailX = tailCenterPx?.let { with(density) { it.toDp() } }
+        val originFraction = ((tailCenterPx ?: (a.center.x - x)) / menuW).coerceIn(0f, 1f)
 
         // Top to bottom; the shortcuts card is the one next to the icon.
         val cards = buildList {
@@ -302,7 +340,7 @@ private fun MenuPopupContent(
                     scaleY = t.scale
                     translationY = t.translationY
                     transformOrigin = TransformOrigin(
-                        (tailX.value / MENU_WIDTH.value).coerceIn(0f, 1f),
+                        originFraction,
                         if (up) 1f else 0f,
                     )
                 }
@@ -526,21 +564,46 @@ private fun MenuActionRow(action: MenuAction, enabled: Boolean, onClick: () -> U
     }
 }
 
-/** Small triangle from the card nearest the icon towards it; left out when the icon is past the corners. */
+/** Rounded pointer from the card's flat edge towards the anchor; omitted when the anchor is outside the card. */
 @Composable
-private fun MenuTail(centerX: Dp, pointsUp: Boolean) {
+private fun MenuTail(centerX: Dp?, pointsUp: Boolean) {
     val color = MaterialTheme.colorScheme.surfaceContainer
-    val visible = centerX in (TAIL_W / 2 + 12.dp)..(MENU_WIDTH - TAIL_W / 2 - 12.dp)
     // Overlap the card by the column spacing so the tail joins it.
     Canvas(Modifier.fillMaxWidth().height(TAIL_H).offset(y = if (pointsUp) MENU_CARD_SPACING else -MENU_CARD_SPACING)) {
-        if (!visible) return@Canvas
-        val cx = centerX.toPx()
-        val hw = TAIL_W.toPx() / 2
+        val cx = centerX?.toPx() ?: return@Canvas
+        val hw = TAIL_W.toPx() / 2f
+        val h = size.height
+        val overlap = TAIL_OVERLAP.toPx()
+        val r = TAIL_TIP_RADIUS.toPx().coerceAtMost(minOf(hw, h) * 0.45f)
+        val cy = h - r
+        val dist = hypot(hw, cy)
+        val alphaDeg = Math.toDegrees(atan2(-cy.toDouble(), -hw.toDouble())).toFloat() + 360f
+        val betaDeg = Math.toDegrees(acos((r / dist).toDouble())).toFloat()
+        val leftDegDown = alphaDeg - betaDeg
+        val sweepDeg = leftDegDown - (180f - leftDegDown)
         val path = Path().apply {
             if (pointsUp) {
-                moveTo(cx - hw, size.height); lineTo(cx, 0f); lineTo(cx + hw, size.height)
+                moveTo(cx - hw, h + overlap)
+                lineTo(cx - hw, h)
+                arcTo(
+                    rect = Rect(cx - r, 0f, cx + r, r * 2f),
+                    startAngleDegrees = 360f - leftDegDown,
+                    sweepAngleDegrees = sweepDeg,
+                    forceMoveTo = false,
+                )
+                lineTo(cx + hw, h)
+                lineTo(cx + hw, h + overlap)
             } else {
-                moveTo(cx - hw, 0f); lineTo(cx, size.height); lineTo(cx + hw, 0f)
+                moveTo(cx - hw, -overlap)
+                lineTo(cx - hw, 0f)
+                arcTo(
+                    rect = Rect(cx - r, h - r * 2f, cx + r, h),
+                    startAngleDegrees = leftDegDown,
+                    sweepAngleDegrees = -sweepDeg,
+                    forceMoveTo = false,
+                )
+                lineTo(cx + hw, 0f)
+                lineTo(cx + hw, -overlap)
             }
             close()
         }
