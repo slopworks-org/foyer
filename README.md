@@ -4,10 +4,10 @@ An Android home screen that stays where you put it.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/feed.gif" alt="The home feed scrolls down past the first screen to more widgets and back up"></td>
-    <td><img src="docs/screenshots/search.jpg" alt="Search for &quot;youtbe&quot; finds YouTube despite the typo"></td>
-    <td><img src="docs/screenshots/menu.jpg" alt="Long-press menu of Clock with its shortcuts and a folded Actions section"></td>
-    <td><img src="docs/screenshots/widgets.jpg" alt="Widget picker grouped by app, with its own search"></td>
+    <td width="25%"><img src="docs/screenshots/feed.gif" width="100%" alt="The home feed scrolls down past the first screen to more widgets and folders and back up"></td>
+    <td width="25%"><img src="docs/screenshots/search.jpg" width="100%" alt="Search for &quot;youtbe&quot; finds YouTube despite the typo"></td>
+    <td width="25%"><img src="docs/screenshots/menu.jpg" width="100%" alt="Long-press menu of Clock with its shortcuts and a folded Actions section"></td>
+    <td width="25%"><img src="docs/screenshots/widgets.jpg" width="100%" alt="Widget picker grouped by app, with its own search"></td>
   </tr>
   <tr>
     <td align="center">Scrolling feed</td>
