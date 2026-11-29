@@ -269,6 +269,11 @@ fun Home(state: LauncherState, layout: HomeLayout, modifier: Modifier = Modifier
         FeedPullIndicator(gesture.shade, PullEdge.Top)
         val dockAtRest by remember(state) { derivedStateOf { state.searchProgress.value == 0f } }
         if (dockAtRest) FeedPullIndicator(gesture.search, PullEdge.Bottom, dockTotal, dockLiftPx)
+        RemovalUndoBar(
+            visible = dockAtRest && state.pendingUndo != null && state.drag == null,
+            onUndo = state::undoRemoval,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockTotal + 12.dp),
+        )
 
         Dock(
             state = state,
@@ -286,6 +291,25 @@ fun Home(state: LauncherState, layout: HomeLayout, modifier: Modifier = Modifier
                 .fillMaxWidth()
                 .height(dockTotal),
         )
+        val activeDrag = state.drag?.takeUnless { it.released }
+        val fullDockDrop = state.dockDropConfig(activeDrag).fullDock
+        val fullDockProgress by animateFloatAsState(if (fullDockDrop) 1f else 0f, tween(180), label = "dockFullRemove")
+        if (fullDockProgress > 0.01f) {
+            DockFullRemoveZone(
+                hovered = (activeDrag?.let { state.targetFor(it) } as? DropTarget.Action)?.action == DockAction.Remove,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(dockTotal)
+                    .padding(start = state.searchBarInset, end = state.searchBarInset, top = DOCK_HANDLE, bottom = navBottom)
+                    .graphicsLayer {
+                        alpha = fullDockProgress
+                        val sc = 0.95f + 0.05f * fullDockProgress
+                        scaleX = sc
+                        scaleY = sc
+                    },
+            )
+        }
     }
 }
 
@@ -376,7 +400,7 @@ private fun Feed(
                 val s = state.drag?.takeUnless { it.released } ?: break
                 val vp = state.viewportCoords?.takeIf { it.isAttached }
                 val root = state.rootCoords
-                val delta = if (state.folderOwnsDrag(s) || vp == null || root == null) 0f else {
+                val delta = if (state.folderOwnsDrag(s) || state.targetFor(s) is DropTarget.Action || vp == null || root == null) 0f else {
                     val y = vp.localPositionOf(root, s.pointer).y
                     val top = with(density) { topPad.toPx() }
                     val bottom = vp.size.height - with(density) { bottomPad.toPx() } + zone * 0.5f
@@ -551,11 +575,13 @@ fun PlacedItem(
                 // Widgets cannot be drawn twice, so they move in place instead of leaving a ghost.
                 state.feedScroll.value // re-run on scroll
                 val here = coords?.takeIf { it.isAttached }?.positionInRoot() ?: Offset.Zero
-                val target = drag!!.anchor
+                val target = drag.anchor
+                val overAction = state.targetFor(drag) is DropTarget.Action
                 translationX = target.x - here.x
                 translationY = target.y - here.y
-                scaleX = 1.03f
-                scaleY = 1.03f
+                scaleX = if (overAction) 0.88f else 1.03f
+                scaleY = scaleX
+                alpha = if (overAction) 0.8f else 1f
             } else {
                 translationX = springBack.value.x
                 translationY = springBack.value.y
@@ -842,6 +868,25 @@ private fun Dock(
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val hapticView = LocalView.current
+    val activeDrag = state.drag?.takeUnless { it.released }
+    val dockDrop = state.dockDropConfig(activeDrag)
+    var shownActions by remember { mutableStateOf<List<DockAction>>(emptyList()) }
+    if (dockDrop.active && !dockDrop.fullDock) shownActions = dockDrop.actions
+    val hoveredAction = (activeDrag?.let { state.targetFor(it) } as? DropTarget.Action)?.action
+    LaunchedEffect(hoveredAction) {
+        if (hoveredAction != null) hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+    }
+    val actionProgress by animateFloatAsState(
+        if (dockDrop.active && !dockDrop.fullDock) 1f else 0f,
+        tween(160),
+        label = "dockActionPills",
+    )
+    val fullDockProgress by animateFloatAsState(
+        if (dockDrop.fullDock) 1f else 0f,
+        tween(180),
+        label = "dockFullRemove",
+    )
     val keyboard = keyboardLift()
     val lift: androidx.compose.ui.unit.Density.() -> Float = {
         dockKeyboardLift(keyboard(), state.searchActive, state.searchProgress.value, state.searchProgress.targetValue,
@@ -890,6 +935,7 @@ private fun Dock(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .graphicsLayer { alpha = 1f - fullDockProgress; val sc = 1f - 0.05f * fullDockProgress; scaleX = sc; scaleY = sc }
                 .onGloballyPositioned { state.dockCoords = it },
         ) {
             val slotWidth = maxWidth / slots
@@ -913,12 +959,37 @@ private fun Dock(
                 }
             }
         }
-        DockSearchBar(
+        Box(
             Modifier
+                .fillMaxWidth()
                 .padding(start = searchInset, end = searchInset, bottom = SEARCH_BAR_BOTTOM)
-                // The search field takes over in exactly this spot as soon as search shows.
-                .graphicsLayer { alpha = if (state.searchProgress.value <= 0.001f) 1f else 0f },
-        )
+                .height(SEARCH_BAR_HEIGHT)
+                .graphicsLayer { alpha = 1f - fullDockProgress },
+            contentAlignment = Alignment.Center,
+        ) {
+            DockSearchBar(
+                Modifier.graphicsLayer {
+                    // The search field takes over in exactly this spot as soon as search shows.
+                    alpha = (if (state.searchProgress.value <= 0.001f) 1f else 0f) * (1f - actionProgress)
+                    val sc = 1f - 0.05f * actionProgress
+                    scaleX = sc
+                    scaleY = sc
+                },
+            )
+            if (actionProgress > 0.01f && shownActions.isNotEmpty()) {
+                DockActionPills(
+                    actions = shownActions,
+                    hovered = hoveredAction,
+                    onBounds = state::setDockActionBounds,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = actionProgress
+                        val sc = 0.94f + 0.06f * actionProgress
+                        scaleX = sc
+                        scaleY = sc
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -963,7 +1034,8 @@ fun DragGhost(state: LauncherState, iconSize: Dp) {
     val lift = remember(s) { Animatable(1f) }
     val preview = state.folderDropPreview(s, includeReleased = true)
     val density = LocalDensity.current
-    val targetScale = preview?.takeIf { it.folder.large && it.standalone == null }?.let { target ->
+    val overAction = state.targetFor(s) is DropTarget.Action
+    val targetScale = if (overAction) 0.84f else preview?.takeIf { it.folder.large && it.standalone == null }?.let { target ->
         state.folderSurfaceBounds[target.folderId]?.let { surface ->
             val cell = largeFolderCell(surface, target.slot, state.folderInsetPx)
             with(density) { largeFolderGhostScale(cell, iconSize.toPx(), 7.5.dp.toPx()) }
@@ -982,7 +1054,10 @@ fun DragGhost(state: LauncherState, iconSize: Dp) {
         FolderTile(state, (s.source as DragSource.Placed).item, folder, iconSize,
             Modifier.offset {
                 IntOffset((s.anchor.x - state.cellW * s.w / 2).roundToInt(), (s.anchor.y - state.cellH * s.h / 2).roundToInt())
-            }.size(width, height), interactive = false, columns = state.layout.columns)
+            }.size(width, height).graphicsLayer {
+                scaleX = lift.value
+                scaleY = lift.value
+            }, interactive = false, columns = state.layout.columns)
         return
     }
     val half = with(LocalDensity.current) { iconSize.toPx() / 2 }

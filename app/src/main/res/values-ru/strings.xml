@@ -6,6 +6,8 @@
     <string name="action_aliases">Алиасы</string>
     <string name="action_remove">Убрать</string>
     <string name="action_uninstall">Удалить</string>
+    <string name="action_undo">Отменить</string>
+    <string name="item_removed">Убрано с экрана</string>
     <string name="action_add_to_home">На главный экран</string>
     <string name="action_add_to_dock">В док</string>
     <string name="action_widgets">Виджеты</string>
