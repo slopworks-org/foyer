@@ -19,6 +19,7 @@ import app.foyer.MainActivity
 import app.foyer.R
 import app.foyer.data.LayoutStore
 import app.foyer.graph
+import app.foyer.updates.installedVersion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -106,8 +107,12 @@ class UpdateSettingsTest {
             val homeTitle = rule.onNodeWithText(rule.activity.getString(R.string.settings_default_home_title)).fetchSemanticsNode().boundsInRoot
             val updateTitle = rule.onNodeWithText(rule.activity.getString(R.string.updates_question)).fetchSemanticsNode().boundsInRoot
             assertTrue(homeTitle.top < updateTitle.top)
+            val version = rule.activity.installedVersion()
+            val footer = rule.activity.getString(R.string.settings_version, rule.activity.getString(R.string.app_name), version)
+            rule.onNodeWithText(footer).assertIsDisplayed()
             rule.onNodeWithText(rule.activity.getString(R.string.updates_title)).performScrollTo().performClick()
-            rule.onNodeWithText(rule.activity.getString(R.string.updates_installed, "0.1.0")).assertIsDisplayed()
+            rule.onNodeWithText(rule.activity.getString(R.string.updates_installed, version)).assertIsDisplayed()
+            rule.onNodeWithText(footer).assertDoesNotExist()
             assertNull(graph.layout.layout.value.settings.updateChecks)
             val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
             val width = rule.activity.resources.displayMetrics.widthPixels
