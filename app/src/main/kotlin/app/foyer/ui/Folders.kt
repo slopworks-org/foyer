@@ -151,6 +151,7 @@ private fun memberModifier(state: LauncherState, id: Long, key: FolderEntry, ove
             onTap = {
                 if (state.hasItemSelection) state.dismissOverlays()
                 else {
+                    state.lastLaunchedTarget = GestureTargetId.FolderMember(id, key.id)
                     state.openFolder = null
                     state.launch(AppContent(key.app), it)
                 }
@@ -163,7 +164,11 @@ private fun memberModifier(state: LauncherState, id: Long, key: FolderEntry, ove
         )).semantics {
             customActions = accessibleActions
             contentDescription = description
-            onClick { state.launch(AppContent(key.app), null); true }
+            onClick {
+                state.lastLaunchedTarget = GestureTargetId.FolderMember(id, key.id)
+                state.launch(AppContent(key.app), null)
+                true
+            }
         }
 }
 
@@ -280,7 +285,9 @@ private fun LargeFolderGrid(
                     Box(Modifier.absoluteOffset { position }.then(cellSize), contentAlignment = Alignment.Center) {
                         AppIcon(state.appFor(AppContent(entry.app))?.icon, iconSize * LARGE_FOLDER_ICON_SCALE,
                             (if (interactive) memberModifier(state, folderId, entry) else Modifier).graphicsLayer {
-                                alpha = if (state.folderLanding?.let { it.folderId == folderId && it.entryId == entry.id } == true) 0f else 1f
+                                val landing = state.folderLanding?.let { it.folderId == folderId && it.entryId == entry.id } == true
+                                val gestureHidden = interactive && state.gestureHiddenTarget == GestureTargetId.FolderMember(folderId, entry.id)
+                                alpha = if (landing || gestureHidden) 0f else 1f
                             })
                     }
                 }

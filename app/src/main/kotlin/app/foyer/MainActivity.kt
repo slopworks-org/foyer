@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.UserHandle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -18,6 +19,8 @@ import app.foyer.data.AppInfo
 import app.foyer.data.Edits
 import app.foyer.data.WidgetContent
 import app.foyer.system.DefaultHome
+import app.foyer.system.GestureNavContract
+import app.foyer.system.GestureReturnHost
 import app.foyer.system.Launch
 import app.foyer.system.StatusBar
 import app.foyer.system.widgetSpan
@@ -28,6 +31,7 @@ import app.foyer.ui.LauncherState
 class MainActivity : ComponentActivity(), LauncherActions {
     private val graph: Graph get() = (application as FoyerApp).graph
     private var state: LauncherState? = null
+    private lateinit var gestureReturn: GestureReturnHost
 
     /** Widget being added while the system asks for bind permission or the widget configures itself. */
     private var pending: PendingWidget? = null
@@ -51,6 +55,7 @@ class MainActivity : ComponentActivity(), LauncherActions {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { false },
         )
         super.onCreate(savedInstanceState)
+        gestureReturn = GestureReturnHost(this) { hidden -> state?.gestureHiddenTarget = hidden }
         setContent {
             val scope = rememberCoroutineScope()
             val s = remember {
@@ -61,6 +66,9 @@ class MainActivity : ComponentActivity(), LauncherActions {
             }
             state = s
             FoyerRoot(s)
+        }
+        GestureNavContract.fromIntent(intent)?.let { contract ->
+            window.decorView.post { handleGestureContract(contract) }
         }
     }
 
@@ -77,12 +85,25 @@ class MainActivity : ComponentActivity(), LauncherActions {
 
     override fun onStop() {
         super.onStop()
+        gestureReturn.cancel()
         graph.widgetHost.stopListening()
         // Coming back home should show home, not a stale search.
         state?.let {
             it.dismissOverlays()
             if (it.searchOpen) it.closeSearch(animated = false)
         }
+    }
+
+    override fun onDestroy() {
+        if (::gestureReturn.isInitialized) gestureReturn.cancel()
+        super.onDestroy()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && ::gestureReturn.isInitialized) {
+            gestureReturn.cancel()
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -92,12 +113,20 @@ class MainActivity : ComponentActivity(), LauncherActions {
         setIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             state?.onHomePressed(wasVisible)
+            GestureNavContract.fromIntent(intent)?.let(::handleGestureContract)
         } else if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
             state?.let {
                 it.onHomePressed(wasVisible)
                 it.settingsOpen = true
             }
         }
+    }
+
+    private fun handleGestureContract(contract: GestureNavContract) {
+        gestureReturn.cancel()
+        val current = state ?: return
+        val target = current.resolveGestureReturn(contract.componentName, contract.user) ?: return
+        gestureReturn.start(contract, target, current.themedIconPalette)
     }
 
     @Deprecated("Widget configuration still uses the classic result API")
