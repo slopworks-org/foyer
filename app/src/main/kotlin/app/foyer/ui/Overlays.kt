@@ -598,7 +598,8 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
                 }
                 if (updatesOpen) {
                     UpdateSettingsContent(settings.updateChecks == true, update, actions.choose, actions.check,
-                        actions.download, actions.notifications, Modifier.weight(1f).verticalScroll(updatesScroll))
+                        actions.download, actions.notifications,
+                        Modifier.weight(1f).verticalScroll(updatesScroll).padding(bottom = 16.dp))
                 } else {
                     Column(Modifier.weight(1f).verticalScroll(mainScroll)) {
                         if (!state.isDefaultHome) {
@@ -608,21 +609,25 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
                         if (settings.updateChecks == null) {
                             UpdateConsentBanner(actions.choose, Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp))
                         }
-                        SettingSwitch(stringResource(R.string.settings_themed_icons), stringResource(R.string.settings_themed_icons_summary), settings.themedIcons) {
+                        SettingSwitch(stringResource(R.string.settings_themed_icons), null, settings.themedIcons) {
                             edit { s -> s.copy(themedIcons = it) }
                         }
-                        SettingSwitch(stringResource(R.string.settings_app_labels), stringResource(R.string.settings_app_labels_summary), settings.showAppLabels) {
+                        SettingSwitch(stringResource(R.string.settings_app_labels), null, settings.showAppLabels) {
                             edit { s -> s.copy(showAppLabels = it) }
                         }
-                        SettingSwitch(stringResource(R.string.settings_medium_grid), stringResource(R.string.settings_grid_sizes), settings.columns == 4) { medium ->
-                            state.graph.layout.edit { Edits.setColumns(it, if (medium) 4 else 5) }
+                        SettingSwitch(stringResource(R.string.settings_four_column_grid), null, settings.columns == 4) { fourColumns ->
+                            state.graph.layout.edit { Edits.setColumns(it, if (fourColumns) 4 else 5) }
                         }
                         UpdatePreference(settings.updateChecks == true, { updatesOpen = true }, actions.choose)
                         SettingRow(stringResource(R.string.action_wallpaper_style), null) { state.actions.wallpaper() }
                     }
+                    Text(
+                        stringResource(R.string.settings_version, stringResource(R.string.app_name), update.installed),
+                        color = colors.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(16.dp),
+                    )
                 }
-                Text(stringResource(R.string.settings_footer, state.layout.columns), color = colors.onSurfaceVariant,
-                    fontSize = 12.sp, modifier = Modifier.padding(16.dp))
             }
         }
     }
@@ -643,10 +648,6 @@ private fun DefaultHomeBanner(onSetDefault: () -> Unit, modifier: Modifier = Mod
                 stringResource(R.string.settings_default_home_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                stringResource(R.string.settings_default_home_summary),
-                style = MaterialTheme.typography.bodyLarge,
             )
             Button(
                 onClick = onSetDefault,

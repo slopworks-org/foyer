@@ -80,10 +80,8 @@ class UpdateConsentContrastTest {
                                     style = MaterialTheme.typography.headlineMedium)
                                 UpdateConsentBanner(choices::add)
                                 Spacer(Modifier.height(16.dp))
-                                SettingSwitch(localized.getString(R.string.settings_themed_icons),
-                                    localized.getString(R.string.settings_themed_icons_summary), false, {})
-                                SettingSwitch(localized.getString(R.string.settings_app_labels),
-                                    localized.getString(R.string.settings_app_labels_summary), false, {})
+                                SettingSwitch(localized.getString(R.string.settings_themed_icons), null, false, {})
+                                SettingSwitch(localized.getString(R.string.settings_app_labels), null, false, {})
                                 UpdatePreference(false, {}, {})
                             }
                         }

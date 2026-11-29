@@ -285,9 +285,6 @@ internal fun UpdateSettingsContent(
                     if (state.version != null) {
                         Text(stringResource(R.string.updates_download_summary),
                             style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-                    } else if (!state.busy && state.message == 0) {
-                        Text(stringResource(R.string.updates_idle_summary),
-                            style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                     }
                 }
                 if (state.message != 0 && state.message != R.string.updates_current) {
