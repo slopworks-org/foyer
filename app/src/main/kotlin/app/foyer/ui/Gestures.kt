@@ -20,6 +20,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import app.foyer.data.HomeItem
@@ -183,6 +184,31 @@ internal fun Modifier.selectedItemGestures(
 }
 
 /**
+ * Whether a touch starting at [y] within a surface of height [height] falls inside the bottom
+ * [systemGestureInsetPx] strip reserved for system navigation gestures (Home / Recent Apps).
+ */
+internal fun inBottomSystemGestureZone(
+    y: Float,
+    height: Float,
+    systemGestureInsetPx: Float,
+): Boolean = systemGestureInsetPx > 0f && y >= height - systemGestureInsetPx
+
+internal fun LayoutCoordinates?.inBottomSystemGestureZone(
+    localPosition: Offset,
+    fallbackHeight: Float,
+    systemGestureInsetPx: Float,
+): Boolean {
+    if (systemGestureInsetPx <= 0f) return false
+    val attached = this?.takeIf { it.isAttached }
+    val (y, height) = if (attached != null) {
+        attached.localToRoot(localPosition).y to attached.findRootCoordinates().size.height.toFloat()
+    } else {
+        localPosition.y to fallbackHeight
+    }
+    return inBottomSystemGestureZone(y, height, systemGestureInsetPx)
+}
+
+/**
  * Vertical swipe that follows the finger. [direction] -1 reacts to upward swipes only,
  * +1 to downward ones. Gives way to anything below that already took the gesture (lists).
  */
@@ -192,17 +218,28 @@ fun Modifier.verticalSwipe(
     onStart: () -> Unit,
     onDelta: (Float) -> Unit,
     onEnd: (velocity: Float) -> Unit,
+    onCancel: () -> Unit = { onEnd(0f) },
+    excludeBottomPx: () -> Float = { 0f },
 ): Modifier = composed {
     // The swiped panel usually moves with the finger, so local positions barely change.
     // Track the finger on screen instead, or the drag (and its velocity) gets eaten.
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val isEnabled by rememberUpdatedState(enabled)
+    val onStartNow by rememberUpdatedState(onStart)
+    val onDeltaNow by rememberUpdatedState(onDelta)
+    val onEndNow by rememberUpdatedState(onEnd)
+    val onCancelNow by rememberUpdatedState(onCancel)
+    val excludeBottom by rememberUpdatedState(excludeBottomPx)
     this
         .onGloballyPositioned { coords = it }
         .pointerInput(Unit) {
             fun screenY(local: Offset) = coords?.takeIf { it.isAttached }?.localToRoot(local)?.y ?: local.y
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                if (!enabled()) return@awaitEachGesture
+                if (!isEnabled()) return@awaitEachGesture
+                if (coords.inBottomSystemGestureZone(down.position, size.height.toFloat(), excludeBottom())) {
+                    return@awaitEachGesture
+                }
                 var overSlop = 0f
                 val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
                     if (over * direction > 0) {
@@ -213,24 +250,42 @@ fun Modifier.verticalSwipe(
                 val tracker = VelocityTracker()
                 var lastY = screenY(start.position)
                 tracker.addPosition(start.uptimeMillis, Offset(0f, lastY))
-                onStart()
-                onDelta(overSlop)
-                // Once the swipe is ours, every movement counts, including the one that
-                // arrives together with lifting the finger.
-                var completed = false
-                while (true) {
-                    val c = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
-                    val y = screenY(c.position)
-                    tracker.addPosition(c.uptimeMillis, Offset(0f, y))
-                    if (y != lastY) onDelta(y - lastY)
-                    lastY = y
-                    c.consume()
-                    if (!c.pressed) {
-                        completed = true
-                        break
+                var started = false
+                var finished = false
+                try {
+                    started = true
+                    onStartNow()
+                    onDeltaNow(overSlop)
+                    // Once the swipe is ours, every movement counts, including the one that
+                    // arrives together with lifting the finger.
+                    var completed = false
+                    while (true) {
+                        val c = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
+                        // Compose delivers pointer cancellation (e.g. system gesture pilfering)
+                        // as an already-consumed synthetic up.
+                        val wasConsumed = c.isConsumed
+                        if (!c.pressed) {
+                            if (!wasConsumed && c.changedToUpIgnoreConsumed()) {
+                                val y = screenY(c.position)
+                                tracker.addPosition(c.uptimeMillis, Offset(0f, y))
+                                if (y != lastY) onDeltaNow(y - lastY)
+                                c.consume()
+                                completed = true
+                            }
+                            break
+                        }
+                        if (wasConsumed) break
+                        val y = screenY(c.position)
+                        tracker.addPosition(c.uptimeMillis, Offset(0f, y))
+                        if (y != lastY) onDeltaNow(y - lastY)
+                        lastY = y
+                        c.consume()
                     }
+                    finished = true
+                    if (completed) onEndNow(tracker.calculateVelocity().y) else onCancelNow()
+                } finally {
+                    if (started && !finished) onCancelNow()
                 }
-                onEnd(if (completed) tracker.calculateVelocity().y else 0f)
             }
         }
 }

@@ -374,10 +374,12 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         private set
 
     private var searchDragOpening = false
+    private var searchDragHadKeyboard = false
 
     fun beginSearchDrag(opening: Boolean) {
         searchDragProgress = searchProgress.value
         searchDragOpening = opening
+        searchDragHadKeyboard = searchActive
     }
 
     fun dragSearch(delta: Float) {
@@ -407,6 +409,18 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
             !(velocityY > FLICK || (velocityY > -FLICK && searchDragProgress < 0.75f))
         }
         if (open) openSearch(v) else closeSearch(velocity = v)
+    }
+
+    /** Revert an interrupted search drag to the state it started from (e.g. system gesture takeover). */
+    fun cancelSearchDrag(opening: Boolean) {
+        if (opening) {
+            closeSearch()
+        } else {
+            if (searchDragHadKeyboard && !searchActive) showKeyboard()
+            scope.launch {
+                searchProgress.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow))
+            }
+        }
     }
 
     fun openSearch(velocity: Float = 0f) {
