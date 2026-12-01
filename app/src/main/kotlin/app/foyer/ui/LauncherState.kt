@@ -409,6 +409,11 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         if (open) openSearch(v) else closeSearch(velocity = v)
     }
 
+    /** Revert an interrupted search drag to the state it started from (e.g. system gesture takeover). */
+    fun cancelSearchDrag(opening: Boolean) {
+        if (opening) closeSearch() else openSearch()
+    }
+
     fun openSearch(velocity: Float = 0f) {
         commitPendingUndo()
         dismissOverlays()

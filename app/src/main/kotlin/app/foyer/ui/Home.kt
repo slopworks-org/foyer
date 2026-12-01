@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -42,6 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -931,6 +934,15 @@ private fun Dock(
         dockKeyboardLift(keyboard(), state.searchActive, state.searchProgress.value, state.searchProgress.targetValue,
             state.openFolder != null || state.folderTransitionId != null)
     }
+    val bottomGestureInsetPx by rememberUpdatedState(
+        with(LocalDensity.current) {
+            maxOf(
+                WindowInsets.systemGestures.getBottom(this),
+                WindowInsets.mandatorySystemGestures.getBottom(this),
+                WindowInsets.navigationBars.getBottom(this),
+            ).toFloat()
+        },
+    )
     Column(
         modifier
             // The whole dock rides on the line between its icons and search content (see
@@ -939,6 +951,7 @@ private fun Dock(
             // leaves the home dock at rest behind the IME.
             .graphicsLayer { translationY = state.searchEdge(state.searchProgress.value, lift()) - state.dockRowBottomPx - pullLiftPx() }
             .onGloballyPositioned { state.dockSurfaceCoords = it }
+            .testTag("dock")
             // Its card becomes the background of search, reaching down to the screen bottom.
             .drawBehind {
                 val shift = state.dockRowBottomPx - state.searchEdge(state.searchProgress.value, lift()) + pullLiftPx()
@@ -957,8 +970,20 @@ private fun Dock(
                 },
                 onDelta = { dy -> state.dragSearch(-dy / state.screenHeight) },
                 onEnd = { v -> state.releaseSearchDrag(v, opening = true) },
+                onCancel = { state.cancelSearchDrag(opening = true) },
+                excludeBottomPx = { bottomGestureInsetPx },
             )
-            .pointerInput(Unit) { detectTapGestures { state.openSearch() } }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val attached = state.dockSurfaceCoords?.takeIf { it.isAttached }
+                    val (y, height) = if (attached != null) {
+                        attached.localToRoot(offset).y to attached.findRootCoordinates().size.height.toFloat()
+                    } else {
+                        offset.y to size.height.toFloat()
+                    }
+                    if (!inBottomSystemGestureZone(y, height, bottomGestureInsetPx)) state.openSearch()
+                }
+            }
             .padding(contentPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

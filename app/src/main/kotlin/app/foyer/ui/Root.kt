@@ -123,6 +123,7 @@ fun FoyerRoot(state: LauncherState) {
                             onStart = closePull::start,
                             onDelta = { dy -> state.dragSearch(-dy / state.screenHeight) },
                             onEnd = closePull::release,
+                            onCancel = closePull::cancel,
                         ),
                 )
                 // Predictive back: the panel slides away with the gesture, showing home underneath.
@@ -218,6 +219,11 @@ private class SearchClosePull(private val state: LauncherState) : NestedScrollCo
     fun release(velocityY: Float) {
         active = false
         state.releaseSearchDrag(velocityY, opening = false)
+    }
+
+    fun cancel() {
+        active = false
+        state.cancelSearchDrag(opening = false)
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
