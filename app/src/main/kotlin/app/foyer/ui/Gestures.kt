@@ -193,6 +193,21 @@ internal fun inBottomSystemGestureZone(
     systemGestureInsetPx: Float,
 ): Boolean = systemGestureInsetPx > 0f && y >= height - systemGestureInsetPx
 
+internal fun LayoutCoordinates?.inBottomSystemGestureZone(
+    localPosition: Offset,
+    fallbackHeight: Float,
+    systemGestureInsetPx: Float,
+): Boolean {
+    if (systemGestureInsetPx <= 0f) return false
+    val attached = this?.takeIf { it.isAttached }
+    val (y, height) = if (attached != null) {
+        attached.localToRoot(localPosition).y to attached.findRootCoordinates().size.height.toFloat()
+    } else {
+        localPosition.y to fallbackHeight
+    }
+    return inBottomSystemGestureZone(y, height, systemGestureInsetPx)
+}
+
 /**
  * Vertical swipe that follows the finger. [direction] -1 reacts to upward swipes only,
  * +1 to downward ones. Gives way to anything below that already took the gesture (lists).
@@ -222,15 +237,8 @@ fun Modifier.verticalSwipe(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 if (!isEnabled()) return@awaitEachGesture
-                val inset = excludeBottom()
-                if (inset > 0f) {
-                    val attached = coords?.takeIf { it.isAttached }
-                    val (y, height) = if (attached != null) {
-                        attached.localToRoot(down.position).y to attached.findRootCoordinates().size.height.toFloat()
-                    } else {
-                        down.position.y to size.height.toFloat()
-                    }
-                    if (inBottomSystemGestureZone(y, height, inset)) return@awaitEachGesture
+                if (coords.inBottomSystemGestureZone(down.position, size.height.toFloat(), excludeBottom())) {
+                    return@awaitEachGesture
                 }
                 var overSlop = 0f
                 val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->

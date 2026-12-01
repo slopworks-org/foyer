@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
@@ -974,14 +975,15 @@ private fun Dock(
                 excludeBottomPx = { bottomGestureInsetPx },
             )
             .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val attached = state.dockSurfaceCoords?.takeIf { it.isAttached }
-                    val (y, height) = if (attached != null) {
-                        attached.localToRoot(offset).y to attached.findRootCoordinates().size.height.toFloat()
-                    } else {
-                        offset.y to size.height.toFloat()
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    if (state.dockSurfaceCoords.inBottomSystemGestureZone(down.position, size.height.toFloat(), bottomGestureInsetPx)) {
+                        return@awaitEachGesture
                     }
-                    if (!inBottomSystemGestureZone(y, height, bottomGestureInsetPx)) state.openSearch()
+                    down.consume()
+                    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                    up.consume()
+                    state.openSearch()
                 }
             }
             .padding(contentPadding),

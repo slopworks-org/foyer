@@ -120,6 +120,24 @@ class DockGestureUiTest {
         }
     }
 
+    @Test fun tapStartingInBottomGestureZoneAndEndingAboveBoundaryDoesNotOpenSearch() = withHome { state, bottomInsetPx ->
+        assertTrue("Expected positive bottom system gesture inset on emulator, got $bottomInsetPx", bottomInsetPx > 0f)
+        val dock = rule.onNodeWithTag("dock")
+        val dockHeight = dock.fetchSemanticsNode().size.height.toFloat()
+        val boundaryY = dockHeight - bottomInsetPx
+        dock.performTouchInput {
+            // Down just inside the system gesture zone, slight move within touch slop to just above it.
+            down(Offset(centerX, boundaryY + 2f))
+            moveTo(Offset(centerX, boundaryY - 4f))
+            up()
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertFalse(state.searchOpen)
+            assertEquals(0f, state.searchProgress.value, 0.0001f)
+        }
+    }
+
     @Test fun dockSwipeAboveSystemGestureZoneOpensSearch() = withHome { state, bottomInsetPx ->
         val dock = rule.onNodeWithTag("dock")
         val dockHeight = dock.fetchSemanticsNode().size.height.toFloat()
