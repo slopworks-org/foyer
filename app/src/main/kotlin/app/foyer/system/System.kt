@@ -117,12 +117,130 @@ class FoyerWidgetHost(context: Context) : AppWidgetHost(context, HOST_ID) {
 }
 
 /**
- * Widgets swallow touches, so long-press is detected while intercepting, Launcher3-style.
- * Once it fires, the rest of the gesture is taken away from the widget: moving the finger
- * on drags the widget, reported in screen coordinates.
+ * State machine for widget long-press and post-long-press drag detection.
+ *
+ * Kept pure so every gesture transition (including lift without drag, child disallow-intercept,
+ * rejected down, multi-touch, and focus loss) is directly unit-testable.
+ */
+internal class WidgetTouchController(
+    private val slop: Float,
+    private val scheduleLongPress: () -> Unit,
+    private val cancelScheduledLongPress: () -> Unit,
+    private val onLongPress: () -> Unit,
+    private val onDragStart: (x: Float, y: Float) -> Unit,
+    private val onDragMove: (x: Float, y: Float) -> Unit,
+    private val onDragEnd: (completed: Boolean) -> Unit,
+) {
+    var activePointerId = INVALID_POINTER
+        private set
+    private var downRawX = 0f
+    private var downRawY = 0f
+    var longPressed = false
+        private set
+    private var dragging = false
+    private var childCancelled = false
+
+    fun onDown(pointerId: Int, rawX: Float, rawY: Float) {
+        // Every new touch starts fresh and must never inherit state from an earlier gesture.
+        reset(completed = false)
+        activePointerId = pointerId
+        downRawX = rawX
+        downRawY = rawY
+        scheduleLongPress()
+    }
+
+    fun onDownRejected() {
+        reset(completed = false)
+    }
+
+    fun onLongPressTimeout(): Boolean {
+        if (activePointerId == INVALID_POINTER || longPressed) return false
+        longPressed = true
+        onLongPress()
+        return true
+    }
+
+    /** Returns true once on the first event after long-press fires so the host can cancel children. */
+    fun consumeChildCancel(): Boolean {
+        if (!longPressed || childCancelled) return false
+        childCancelled = true
+        return true
+    }
+
+    fun onMove(rawX: Float?, rawY: Float?): Boolean {
+        if (longPressed) {
+            if (rawX != null && rawY != null) {
+                if (!dragging && hypot(rawX - downRawX, rawY - downRawY) > slop) {
+                    dragging = true
+                    onDragStart(downRawX, downRawY)
+                }
+                if (dragging) onDragMove(rawX, rawY)
+            }
+            return true
+        }
+        if (rawX == null || rawY == null || hypot(rawX - downRawX, rawY - downRawY) > slop) {
+            cancelScheduledLongPress()
+        }
+        return false
+    }
+
+    fun onPointerDown(): Boolean {
+        if (longPressed) return true
+        cancelScheduledLongPress()
+        return false
+    }
+
+    fun onPointerUp(pointerId: Int): Boolean {
+        if (longPressed) {
+            if (pointerId == activePointerId) reset(completed = true)
+            return true
+        }
+        if (pointerId == activePointerId) {
+            cancelScheduledLongPress()
+            activePointerId = INVALID_POINTER
+        }
+        return false
+    }
+
+    fun onUp(): Boolean {
+        val owned = longPressed
+        reset(completed = true)
+        return owned
+    }
+
+    fun onCancel(): Boolean {
+        val owned = longPressed
+        reset(completed = false)
+        return owned
+    }
+
+    fun cancelPendingLongPress() {
+        cancelScheduledLongPress()
+    }
+
+    fun reset(completed: Boolean = false) {
+        cancelScheduledLongPress()
+        val wasDragging = dragging
+        activePointerId = INVALID_POINTER
+        longPressed = false
+        dragging = false
+        childCancelled = false
+        if (wasDragging) onDragEnd(completed)
+    }
+
+    companion object {
+        const val INVALID_POINTER = -1
+    }
+}
+
+/**
+ * Widgets swallow touches and scrollable children may disallow interception, so long-press is
+ * tracked in [dispatchTouchEvent] in screen coordinates. Once it fires, children are cancelled
+ * and moving the finger drags the widget.
  */
 class FoyerWidgetHostView(context: Context) : AppWidgetHostView(context) {
     var onLongPress: (() -> Unit)? = null
+    var allowLongPress: () -> Boolean = { true }
 
     /** No framework padding (8dp a side): like Pixel Launcher, the widget gets its whole cell area. */
     override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
@@ -147,61 +265,78 @@ class FoyerWidgetHostView(context: Context) : AppWidgetHostView(context) {
     var onDragMove: ((x: Float, y: Float) -> Unit)? = null
     var onDragEnd: ((completed: Boolean) -> Unit)? = null
 
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
-    private var downRawX = 0f
-    private var downRawY = 0f
-    private var longPressed = false
-    private var dragging = false
-    private val longPress = Runnable {
-        longPressed = true
-        // Keep the feed (and anything else up the tree) from taking the gesture over.
-        parent?.requestDisallowInterceptTouchEvent(true)
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        onLongPress?.invoke()
+    private val longPress: Runnable = Runnable {
+        if (!isAttachedToWindow || !allowLongPress()) return@Runnable
+        touch.onLongPressTimeout()
     }
 
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (longPressed) return true
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downRawX = ev.rawX
-                downRawY = ev.rawY
-                postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
-            }
-            // Screen coordinates: while the feed scrolls, the widget moves along with the
-            // finger, so in its own coordinates the finger barely moves and a slow scroll
-            // used to turn into a long press (and then a drag).
-            MotionEvent.ACTION_MOVE ->
-                if (hypot(ev.rawX - downRawX, ev.rawY - downRawY) > slop) removeCallbacks(longPress)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
+    private val touch: WidgetTouchController = WidgetTouchController(
+        slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+        scheduleLongPress = { postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong()) },
+        cancelScheduledLongPress = { removeCallbacks(longPress) },
+        onLongPress = {
+            // Keep the feed (and anything else up the tree) from taking the gesture over.
+            parent?.requestDisallowInterceptTouchEvent(true)
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            onLongPress?.invoke()
+        },
+        onDragStart = { x, y -> onDragStart?.invoke(x, y) },
+        onDragMove = { x, y -> onDragMove?.invoke(x, y) },
+        onDragEnd = { completed -> onDragEnd?.invoke(completed) },
+    )
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            touch.onDown(ev.getPointerId(0), ev.rawX, ev.rawY)
+            val handled = super.dispatchTouchEvent(ev)
+            if (!handled) touch.onDownRejected()
+            return handled
         }
-        return false
+        if (touch.consumeChildCancel()) {
+            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+            try {
+                super.dispatchTouchEvent(cancel)
+            } finally {
+                cancel.recycle()
+            }
+        }
+        val owned = when (ev.actionMasked) {
+            // Screen coordinates: while the feed scrolls, the widget moves along with the finger.
+            MotionEvent.ACTION_MOVE -> {
+                val index = ev.findPointerIndex(touch.activePointerId)
+                if (index >= 0) touch.onMove(ev.getRawX(index), ev.getRawY(index))
+                else touch.onMove(null, null)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> touch.onPointerDown()
+            MotionEvent.ACTION_POINTER_UP -> touch.onPointerUp(ev.getPointerId(ev.actionIndex))
+            MotionEvent.ACTION_UP -> touch.onUp()
+            MotionEvent.ACTION_CANCEL -> touch.onCancel()
+            else -> touch.longPressed
+        }
+        return if (owned) true else super.dispatchTouchEvent(ev)
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (!longPressed) return super.onTouchEvent(ev)
-        when (ev.actionMasked) {
-            // Raw coordinates: the view itself moves with the finger.
-            MotionEvent.ACTION_MOVE -> {
-                if (!dragging && hypot(ev.rawX - downRawX, ev.rawY - downRawY) > slop) {
-                    dragging = true
-                    onDragStart?.invoke(downRawX, downRawY)
-                }
-                if (dragging) onDragMove?.invoke(ev.rawX, ev.rawY)
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (dragging) onDragEnd?.invoke(ev.actionMasked == MotionEvent.ACTION_UP)
-                dragging = false
-                longPressed = false
-            }
-        }
-        return true
+    override fun onTouchEvent(ev: MotionEvent): Boolean = when (ev.actionMasked) {
+        // Claim non-clickable widget areas so Compose still delivers MOVE/UP/CANCEL to clear the
+        // long-press timer; feed scrolling still works because disallowIntercept stays false.
+        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+        else -> super.onTouchEvent(ev)
     }
 
     override fun cancelLongPress() {
         super.cancelLongPress()
-        removeCallbacks(longPress)
+        touch.cancelPendingLongPress()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) touch.reset(completed = false)
+    }
+
+    override fun onDetachedFromWindow() {
+        touch.reset(completed = false)
+        super.onDetachedFromWindow()
     }
 }
 

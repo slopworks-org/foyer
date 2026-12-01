@@ -376,7 +376,7 @@ private fun Feed(
     val drag = state.drag
     // Scrolling away dismisses the selection and its menu.
     LaunchedEffect(state.feedScroll.isScrollInProgress) {
-        if (state.feedScroll.isScrollInProgress) {
+        if (state.feedScroll.isScrollInProgress && state.drag == null) {
             state.selectedWidget = null
             state.selectedFolder = null
             state.menu = null
@@ -757,6 +757,7 @@ private fun WidgetTile(state: LauncherState, item: HomeItem, content: WidgetCont
                 (graph.widgetHost.createView(ctx, content.widgetId, info) as FoyerWidgetHostView).also { view = it }
             },
             update = { v ->
+                v.allowLongPress = { state.drag == null && state.draggingWidgetEdge == null }
                 v.onLongPress = {
                     val coords = state.gridCoords
                     val g = coords?.positionInRoot() ?: Offset.Zero
