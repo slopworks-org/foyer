@@ -174,6 +174,11 @@ private fun widgetTopLeft(state: LauncherState, item: HomeItem): Offset {
     val g = state.gridCoords?.takeIf { it.isAttached }?.positionInRoot() ?: Offset.Zero
     return Offset(g.x + item.x * state.cellW, g.y + item.y * state.cellH)
 }
+
+private fun widgetGridBounds(state: LauncherState, item: HomeItem): Rect {
+    val tl = widgetTopLeft(state, item)
+    return Rect(tl.x, tl.y, tl.x + item.w * state.cellW, tl.y + item.h * state.cellH)
+}
 /** Dock card: a grab handle on top, then the icon row. */
 private val DOCK_HANDLE = 16.dp
 private val DOCK_ICON_PAD = 12.dp
@@ -759,15 +764,9 @@ private fun WidgetTile(state: LauncherState, item: HomeItem, content: WidgetCont
             update = { v ->
                 v.allowLongPress = { state.drag == null && state.draggingWidgetEdge == null }
                 v.onLongPress = {
-                    val coords = state.gridCoords
-                    val g = coords?.positionInRoot() ?: Offset.Zero
                     val i = itemNow()
-                    val r = Rect(
-                        g.x + i.x * state.cellW, g.y + i.y * state.cellH,
-                        g.x + (i.x + i.w) * state.cellW, g.y + (i.y + i.h) * state.cellH,
-                    )
                     state.selectedWidget = i.id
-                    state.showItemMenu(i, r)
+                    state.showItemMenu(i, widgetGridBounds(state, i))
                 }
                 // Keep holding and move: the widget follows the finger, like Pixel Launcher.
                 v.onDragStart = { x, y ->
@@ -810,6 +809,24 @@ private fun WidgetFrame(state: LauncherState, item: HomeItem, cellW: Dp, cellH: 
     val fits = layout.isFree(preview.x, preview.y, preview.w, preview.h, ignore = item.id)
     val accent = MaterialTheme.colorScheme.primary
     val frameColor = if (fits) accent else MaterialTheme.colorScheme.error
+    val itemNow = rememberUpdatedItem(item)
+    val frameCallbacks = remember(state) {
+        ItemGestureCallbacks(
+            onTap = { state.dismissOverlays() },
+            onLongPress = {
+                val i = itemNow()
+                state.selectedWidget = i.id
+                if (!state.isMenuFor(i.id)) state.showItemMenu(i, widgetGridBounds(state, i))
+            },
+            onDragStart = { pointer, _ ->
+                val i = itemNow()
+                state.startDrag(DragSession(DragSource.Placed(i), null, widgetTopLeft(state, i) - pointer, pointer))
+            },
+            onDrag = state::moveDrag,
+            onDragEnd = state::endDrag,
+            onDragCancel = state::cancelDrag,
+        )
+    }
 
     Box(
         Modifier
@@ -823,7 +840,8 @@ private fun WidgetFrame(state: LauncherState, item: HomeItem, cellW: Dp, cellH: 
                 .padding(FRAME_MARGIN)
                 .fillMaxSize()
                 .border(2.dp, frameColor, RoundedCornerShape(26.dp))
-                .selectedItemGestures(state, item) { widgetTopLeft(state, item) },
+                .testTag("widget-frame-${item.id}")
+                .itemGestures(frameCallbacks, enabled = { state.drag == null && state.draggingWidgetEdge == null }),
         )
         if (!hidden) {
             for (edge in ResizeEdge.entries) {

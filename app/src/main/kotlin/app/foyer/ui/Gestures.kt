@@ -41,10 +41,12 @@ class ItemGestureCallbacks(
  */
 fun Modifier.itemGestures(
     callbacks: ItemGestureCallbacks,
+    enabled: () -> Boolean = { true },
     onPressedChange: (Boolean) -> Unit = {},
 ): Modifier = composed {
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val cb by rememberUpdatedState(callbacks)
+    val isEnabled by rememberUpdatedState(enabled)
     val haptics = LocalHapticFeedback.current
     this
         .onGloballyPositioned { coords = it }
@@ -52,6 +54,7 @@ fun Modifier.itemGestures(
             val slop = viewConfiguration.touchSlop
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = true)
+                if (!isEnabled()) return@awaitEachGesture
                 onPressedChange(true)
                 // 1 = tap, 2 = cancelled, null = long press
                 val outcome: Int? = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -68,6 +71,7 @@ fun Modifier.itemGestures(
                     r
                 }
                 onPressedChange(false)
+                if (!isEnabled()) return@awaitEachGesture
                 val lc = coords ?: return@awaitEachGesture
                 when (outcome) {
                     1 -> {
