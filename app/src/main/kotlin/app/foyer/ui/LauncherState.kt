@@ -326,6 +326,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     }
     private var menuOwner: Long? = null
     var menu by mutableStateOf<MenuSpec?>(null)
+    internal fun isMenuFor(itemId: Long): Boolean = menu != null && menuOwner == itemId
     var selectedWidget by mutableStateOf<Long?>(null)
     var selectedFolder by mutableStateOf<Long?>(null)
     val hasItemSelection get() = selectedWidget != null || selectedFolder != null
