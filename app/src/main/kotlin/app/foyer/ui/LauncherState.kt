@@ -733,6 +733,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     fun startDrag(session: DragSession) {
         commitPendingUndo()
         selectedFolder = null
+        if (session.placedId != selectedWidget) selectedWidget = null
         session.mergeBounds = appIconBounds.filter { (id, _) ->
             layout.feed.any { it.id == id && appIconMeasurements[id] == (it to feedScroll.value) }
         }
