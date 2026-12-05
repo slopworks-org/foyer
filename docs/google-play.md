@@ -10,7 +10,7 @@ Foyer splits distribution into two product flavors (`distribution` dimension):
 Google Play requires **Play App Signing** for new apps. Choose one of two setups before your first Play upload:
 
 - **Option A — Export your existing release key via PEPK (same signing identity as GitHub):**
-  Use Google Play Console's PEPK tool to export and upload the existing `FOYER_KEYSTORE` private key as the Play App Signing key (or keep the same keystore as your upload key). CI already falls back to `FOYER_KEYSTORE` when no separate Play secrets are set.
+  Use Google Play Console's PEPK tool to export and upload the existing `FOYER_KEYSTORE` private key as the Play App Signing key. The same keystore can also serve as the upload key, but only after you upload it as the Play App Signing key. CI already falls back to `FOYER_KEYSTORE` when no separate Play secrets are set.
 - **Option B — Let Google generate the Play App Signing key (separate upload key):**
   Let Play Console generate and manage the app signing key, and register a dedicated upload keystore (or reuse `FOYER_KEYSTORE` as the upload key). To use a separate upload keystore in CI, add these repository secrets:
   - `FOYER_PLAY_KEYSTORE_BASE64`
@@ -62,4 +62,4 @@ In **App content → Sensitive permissions and APIs → Query all packages**:
 
 ## 4. Pre-Launch Report Notes
 
-- **`StatusBarManager.expandNotificationsPanel`:** `StatusBar.expandNotifications` (`app/src/main/kotlin/app/foyer/system/System.kt`) invokes `android.app.StatusBarManager.expandNotificationsPanel` via reflection using `EXPAND_STATUS_BAR` when the user pulls down on the home feed. Play Console's Pre-Launch Report may flag this as a non-SDK interface warning; Android does not provide a public API for launchers to open the notification shade, and the call is wrapped in `runCatching` so it fails safely if restricted.
+- **`StatusBarManager.expandNotificationsPanel`:** `StatusBar.expandNotifications` (`app/src/main/kotlin/app/foyer/system/System.kt`) invokes `android.app.StatusBarManager.expandNotificationsPanel` via reflection using `EXPAND_STATUS_BAR` when the user pulls down on the home feed. Play Console's Pre-Launch Report may flag this as a non-SDK interface warning; Android does not provide a public API for launchers to open the notification shade, and the call is wrapped in `try`/`catch` so it fails safely if restricted.
