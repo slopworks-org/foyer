@@ -96,6 +96,7 @@ import app.foyer.WidgetEntry
 import app.foyer.search.ItemKind
 import app.foyer.search.SearchIndex
 import app.foyer.search.SearchItem
+import app.foyer.updates.installedVersion
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -858,35 +859,40 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
     val settingsBack = rememberPredictiveBackState()
     val updatesBack = rememberPredictiveBackState()
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val installed = remember(context) { context.installedVersion() }
     fun edit(f: (Settings) -> Settings) = state.graph.layout.edit { it.copy(settings = f(it.settings)) }
 
-    PredictiveBackHandler(enabled = (!updatesOpen || updatesBack.committing) && !settingsBack.committing) { events ->
-        if (updatesOpen) updatesBack.finishImmediately { updatesOpen = false }
-        settingsBack.collect(events) { state.settingsOpen = false }
-    }
-    PredictiveBackHandler(enabled = updatesOpen && !updatesBack.committing) { events ->
-        updatesBack.collect(events) { updatesOpen = false }
-    }
+    WithUpdateBridge(onChoice = { enabled -> edit { it.copy(updateChecks = enabled) } }) { updates ->
+        val hasUpdates = updates != null
+        PredictiveBackHandler(enabled = (!hasUpdates || !updatesOpen || updatesBack.committing) && !settingsBack.committing) { events ->
+            if (hasUpdates && updatesOpen) updatesBack.finishImmediately { updatesOpen = false }
+            settingsBack.collect(events) { state.settingsOpen = false }
+        }
+        if (hasUpdates) {
+            PredictiveBackHandler(enabled = updatesOpen && !updatesBack.committing) { events ->
+                updatesBack.collect(events) { updatesOpen = false }
+            }
+        }
 
-    UpdateSettings(onChoice = { enabled -> edit { it.copy(updateChecks = enabled) } }) { update, actions ->
         Box(Modifier.fillMaxSize()) {
             PredictiveBackScrim(settingsBack, overHome = true)
             Box(Modifier.fillMaxSize().predictiveBackClosing(settingsBack)) {
-                if (!updatesOpen || updatesBack.isActive) {
+                if (updates == null || !updatesOpen || updatesBack.isActive) {
                     Box(Modifier.fillMaxSize().background(colors.surfaceContainerLow)) {
                         SettingsPage(
                             title = stringResource(R.string.action_settings),
                             onBack = null,
                             swallowTaps = !settingsBack.committing,
-                            modifier = Modifier.predictiveBackEntering(updatesBack),
+                            modifier = if (updates != null) Modifier.predictiveBackEntering(updatesBack) else Modifier,
                         ) {
                             Column(Modifier.weight(1f).verticalScroll(mainScroll)) {
                                 if (!state.isDefaultHome) {
                                     DefaultHomeBanner(state.actions::requestDefaultHome,
                                         Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp))
                                 }
-                                if (settings.updateChecks == null) {
-                                    UpdateConsentBanner(actions.choose, Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp))
+                                if (updates != null && settings.updateChecks == null) {
+                                    updates.ConsentBanner(Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp))
                                 }
                                 SettingSwitch(stringResource(R.string.settings_themed_icons), null, settings.themedIcons) {
                                     edit { s -> s.copy(themedIcons = it) }
@@ -897,32 +903,37 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
                                 SettingSwitch(stringResource(R.string.settings_four_column_grid), null, settings.columns == 4) { fourColumns ->
                                     state.graph.layout.edit { Edits.setColumns(it, if (fourColumns) 4 else 5) }
                                 }
-                                UpdatePreference(settings.updateChecks == true, {
-                                    updatesBack.finishImmediately { updatesOpen = false }
-                                    updatesOpen = true
-                                }, actions.choose)
+                                if (updates != null) {
+                                    updates.PreferenceRow(settings.updateChecks == true) {
+                                        updatesBack.finishImmediately { updatesOpen = false }
+                                        updatesOpen = true
+                                    }
+                                }
                                 SettingRow(stringResource(R.string.action_wallpaper_style), null) { state.actions.wallpaper() }
                             }
                             Text(
-                                stringResource(R.string.settings_version, stringResource(R.string.app_name), update.installed),
+                                stringResource(R.string.settings_version, stringResource(R.string.app_name), installed),
                                 color = colors.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(16.dp),
                             )
                         }
-                        PredictiveBackScrim(updatesBack, overHome = false)
+                        if (updates != null) {
+                            PredictiveBackScrim(updatesBack, overHome = false)
+                        }
                     }
                 }
-                if (updatesOpen) {
+                if (updates != null && updatesOpen) {
                     SettingsPage(
-                        title = stringResource(R.string.updates_title),
+                        title = updates.pageTitle,
                         onBack = { updatesBack.commit { updatesOpen = false } },
                         swallowTaps = !updatesBack.committing,
                         modifier = Modifier.predictiveBackClosing(updatesBack),
                     ) {
-                        UpdateSettingsContent(settings.updateChecks == true, update, actions.choose, actions.check,
-                            actions.download, actions.notifications,
-                            Modifier.weight(1f).verticalScroll(updatesScroll).padding(bottom = 16.dp))
+                        updates.SubpageContent(
+                            settings.updateChecks == true,
+                            Modifier.weight(1f).verticalScroll(updatesScroll).padding(bottom = 16.dp),
+                        )
                     }
                 }
             }
@@ -949,7 +960,7 @@ private fun SettingsPage(
             Row(Modifier.padding(top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) {
                     androidx.compose.material3.IconButton(onClick = onBack) {
-                        Icon(MenuIcons.ArrowBack, contentDescription = stringResource(R.string.updates_back), tint = colors.onSurface)
+                        Icon(MenuIcons.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = colors.onSurface)
                     }
                 }
                 Text(

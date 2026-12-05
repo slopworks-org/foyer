@@ -17,6 +17,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+        }
+        create("play") {
+            dimension = "distribution"
+        }
+    }
+
     signingConfigs {
         // CI sets these for release builds; without them a local release build uses the debug key.
         val keystore = System.getenv("FOYER_KEYSTORE")
@@ -25,7 +35,7 @@ android {
                 storeFile = file(keystore)
                 storePassword = System.getenv("FOYER_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("FOYER_KEY_ALIAS")
-                keyPassword = System.getenv("FOYER_KEY_PASSWORD")
+                keyPassword = System.getenv("FOYER_KEY_PASSWORD") ?: System.getenv("FOYER_KEYSTORE_PASSWORD")
             }
         }
     }
@@ -76,7 +86,7 @@ kotlin {
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation(project(":search"))
-    implementation("androidx.work:work-runtime:2.11.2")
+    "githubImplementation"("androidx.work:work-runtime:2.11.2")
 
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
@@ -96,4 +106,16 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
+}
+
+tasks.named("check") {
+    dependsOn(
+        tasks.matching {
+            it.name in setOf(
+                "lintPlayUiTest",
+                "compileGithubUiTestAndroidTestKotlin",
+                "compilePlayUiTestAndroidTestKotlin",
+            )
+        }
+    )
 }

@@ -50,7 +50,7 @@ class UpdateSettingsTest {
             rule.onNodeWithText(rule.activity.getString(R.string.updates_check)).assertDoesNotExist()
             rule.onNodeWithText(rule.activity.getString(R.string.updates_title)).performScrollTo().performClick()
             rule.onNodeWithText(rule.activity.getString(R.string.updates_check)).assertIsEnabled()
-            rule.onNodeWithContentDescription(rule.activity.getString(R.string.updates_back)).performClick()
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.action_back)).performClick()
             rule.onNodeWithText(rule.activity.getString(R.string.updates_question)).assertDoesNotExist()
             val reloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
             try {
@@ -121,15 +121,15 @@ class UpdateSettingsTest {
                 android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
             }
             rule.waitUntil(5000) {
-                rule.onAllNodesWithContentDescription(rule.activity.getString(R.string.updates_back)).fetchSemanticsNodes().isEmpty()
+                rule.onAllNodesWithContentDescription(rule.activity.getString(R.string.action_back)).fetchSemanticsNodes().isEmpty()
             }
             val settingsTitle = rule.onAllNodesWithText(rule.activity.getString(R.string.action_settings)).fetchSemanticsNodes().minBy { it.boundsInRoot.top }.boundsInRoot
             assertEquals(originalHeader.left, settingsTitle.left, 1f)
-            rule.onNodeWithContentDescription(rule.activity.getString(R.string.updates_back)).assertDoesNotExist()
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.action_back)).assertDoesNotExist()
             rule.onNodeWithText(rule.activity.getString(R.string.updates_title)).performClick()
             // The launcher intent closes and reopens synchronously, without an intermediate frame.
             rule.runOnIdle { state.onHomePressed(true); state.settingsOpen = true }
-            rule.onNodeWithContentDescription(rule.activity.getString(R.string.updates_back)).assertDoesNotExist()
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.action_back)).assertDoesNotExist()
         } finally { rule.runOnIdle { graph.layout.edit { saved } } }
     }
 

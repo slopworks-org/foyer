@@ -97,4 +97,15 @@ class HomeLayoutTest {
         assertTrue(empty.items.isEmpty())
 
     }
+
+    @Test fun settingsPreserveUpdateChecksAcrossFlavors() {
+        assertNull(json.decodeFromString<HomeLayout>("{}").settings.updateChecks)
+        for (answer in listOf(false, true)) {
+            val raw = """{"settings":{"updateChecks":$answer}}"""
+            val decoded = json.decodeFromString<HomeLayout>(raw)
+            assertEquals(answer, decoded.settings.updateChecks)
+            val reencoded = json.encodeToString(HomeLayout.serializer(), decoded)
+            assertEquals(answer, json.decodeFromString<HomeLayout>(reencoded).settings.updateChecks)
+        }
+    }
 }

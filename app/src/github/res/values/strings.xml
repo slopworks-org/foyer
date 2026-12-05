@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- GitHub release updates. -->
+    <string name="updates_channel">App updates</string>
+    <string name="updates_available">Foyer %1$s available</string>
+    <string name="updates_download_summary">Download from GitHub and open to install.</string>
+    <string name="updates_update">Update</string>
+    <string name="updates_skip">Skip</string>
+    <string name="updates_question">Check for updates?</string>
+    <string name="updates_consent_summary">Check GitHub daily for new versions.</string>
+    <string name="updates_no">No</string>
+    <string name="updates_yes">Yes</string>
+    <string name="updates_automatic">Check automatically</string>
+    <string name="updates_daily">Checks GitHub once a day</string>
+    <string name="updates_current">Up to date</string>
+    <string name="updates_error">Check your connection and try again.</string>
+    <string name="updates_no_browser">No browser found to download the update.</string>
+    <string name="updates_notifications_disabled">Allow notifications to get update alerts.</string>
+    <string name="updates_notifications_action">Notification settings</string>
+    <string name="updates_checking">Checking…</string>
+    <string name="updates_check">Check now</string>
+    <string name="updates_title">Updates</string>
+    <string name="updates_installed">Version %1$s</string>
+    <string name="updates_download">Download</string>
+    <string name="updates_recheck_error">Couldn’t refresh. Showing the last found version.</string>
+    <string name="updates_preference_summary">Automatic checks</string>
+    <string name="updates_checking_title">Checking for updates</string>
+    <string name="updates_error_title">Couldn’t check</string>
+    <string name="updates_idle_title">Check for updates</string>
+    <string name="updates_previous_result">Found Foyer %1$s earlier.</string>
+    <string name="updates_notifications_title">Notifications are off</string>
+</resources>

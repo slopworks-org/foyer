@@ -8,10 +8,11 @@ for what it does; this file covers how to work on it.
 ### Commands
 
 ```bash
-./gradlew check                 # lint + unit tests for every module; the gate
-./gradlew :search:test          # search engine tests only
-./gradlew :app:assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:installDebug     # install dev; select the device with ANDROID_SERIAL
+./gradlew check                      # lint + unit tests for every module; the gate
+./gradlew :search:test               # search engine tests only
+./gradlew :app:assembleGithubDebug   # app/build/outputs/apk/github/debug/app-github-debug.apk
+./gradlew :app:installGithubDebug    # install dev; select the device with ANDROID_SERIAL
+./gradlew :app:bundlePlayRelease     # app/build/outputs/bundle/playRelease/app-play-release.aab
 ```
 
 `lefthook install` sets up a pre-commit hook that runs `./gradlew check`
@@ -43,13 +44,16 @@ for what it does; this file covers how to work on it.
 ### Releases
 
 1. After the merge, tag `main` with `v<versionName>` and push the tag.
-2. `.github/workflows/release.yml` builds the APK, signs it with the release
-   key from the repository secrets and publishes a GitHub release.
+2. `.github/workflows/release.yml` builds the `github` release APK, signs it with the release
+   key from the repository secrets and publishes a GitHub release. It also builds the `play`
+   release AAB and uploads it as a workflow artifact (`foyer-<version>-play`).
 
 The secrets are `FOYER_KEYSTORE_BASE64`, `FOYER_KEYSTORE_PASSWORD` and
-`FOYER_KEY_ALIAS`. The keystore is PKCS12, so the key password is the store
-password. Never replace the key: Android does not install an update signed
-with a different key.
+`FOYER_KEY_ALIAS` (plus optional `FOYER_PLAY_KEYSTORE_BASE64`,
+`FOYER_PLAY_KEYSTORE_PASSWORD` and `FOYER_PLAY_KEY_ALIAS` for a separate Play upload key).
+The keystore is PKCS12, so the key password is the store password. Never replace the key:
+Android does not install an update signed with a different key. See `docs/google-play.md`
+for the Google Play Console checklist.
 
 ### Layout
 

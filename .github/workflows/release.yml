@@ -1,5 +1,6 @@
-# Pushing a tag `vX.Y.Z` builds a signed APK and publishes it as a GitHub
-# release. The tag must match `versionName` in app/build.gradle.kts.
+# Pushing a tag `vX.Y.Z` builds the signed GitHub release APK and Google Play AAB,
+# publishes the APK as a GitHub release, and uploads the Play AAB as a workflow artifact.
+# The tag must match `versionName` in app/build.gradle.kts.
 name: Release
 
 on:
@@ -14,7 +15,7 @@ permissions:
 
 jobs:
   release:
-    name: Build and publish APK
+    name: Build and publish release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -48,17 +49,49 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           echo "FOYER_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - name: Build
+      - name: Build GitHub APK
         env:
           FOYER_KEYSTORE_PASSWORD: ${{ secrets.FOYER_KEYSTORE_PASSWORD }}
           FOYER_KEY_ALIAS: ${{ secrets.FOYER_KEY_ALIAS }}
           FOYER_KEY_PASSWORD: ${{ secrets.FOYER_KEYSTORE_PASSWORD }}
-        run: ./gradlew check :app:assembleRelease
+        run: ./gradlew check :app:assembleGithubRelease
+
+      - name: Build Play AAB
+        env:
+          PLAY_KEYSTORE_BASE64: ${{ secrets.FOYER_PLAY_KEYSTORE_BASE64 }}
+          PLAY_KEYSTORE_PASSWORD: ${{ secrets.FOYER_PLAY_KEYSTORE_PASSWORD }}
+          PLAY_KEY_ALIAS: ${{ secrets.FOYER_PLAY_KEY_ALIAS }}
+          DEFAULT_KEYSTORE_PASSWORD: ${{ secrets.FOYER_KEYSTORE_PASSWORD }}
+          DEFAULT_KEY_ALIAS: ${{ secrets.FOYER_KEY_ALIAS }}
+        run: |
+          if [ -n "$PLAY_KEYSTORE_BASE64" ] || [ -n "$PLAY_KEYSTORE_PASSWORD" ] || [ -n "$PLAY_KEY_ALIAS" ]; then
+            if [ -z "$PLAY_KEYSTORE_BASE64" ] || [ -z "$PLAY_KEYSTORE_PASSWORD" ] || [ -z "$PLAY_KEY_ALIAS" ]; then
+              echo "::error::FOYER_PLAY_KEYSTORE_BASE64, FOYER_PLAY_KEYSTORE_PASSWORD, and FOYER_PLAY_KEY_ALIAS must all be set when configuring a separate Play signing key"
+              exit 1
+            fi
+            echo "$PLAY_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/play-release.jks"
+            export FOYER_KEYSTORE="$RUNNER_TEMP/play-release.jks"
+            export FOYER_KEYSTORE_PASSWORD="$PLAY_KEYSTORE_PASSWORD"
+            export FOYER_KEY_ALIAS="$PLAY_KEY_ALIAS"
+            export FOYER_KEY_PASSWORD="$PLAY_KEYSTORE_PASSWORD"
+          else
+            export FOYER_KEYSTORE_PASSWORD="$DEFAULT_KEYSTORE_PASSWORD"
+            export FOYER_KEY_ALIAS="$DEFAULT_KEY_ALIAS"
+            export FOYER_KEY_PASSWORD="$DEFAULT_KEYSTORE_PASSWORD"
+          fi
+          ./gradlew :app:bundlePlayRelease
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab "foyer-$VERSION-play.aab"
+
+      - name: Upload Play AAB
+        uses: actions/upload-artifact@v7
+        with:
+          name: foyer-${{ env.VERSION }}-play
+          path: foyer-${{ env.VERSION }}-play.aab
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           apk="foyer-$VERSION.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          cp app/build/outputs/apk/github/release/app-github-release.apk "$apk"
           gh release create "$GITHUB_REF_NAME" "$apk" --title "Foyer $VERSION" --generate-notes

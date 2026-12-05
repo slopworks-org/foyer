@@ -15,6 +15,7 @@
     <string name="action_widgets">Widgets</string>
     <string name="action_wallpaper_style">Wallpaper &amp; style</string>
     <string name="action_settings">Settings</string>
+    <string name="action_back">Back</string>
 
     <string name="search_apps">Search apps</string>
     <string name="search_widgets">Search widgets</string>
@@ -56,34 +57,4 @@
     <string name="folder_combine_with">Combine with %1$s</string>
     <string name="folder_merge_ready">Ready to combine</string>
     <string name="folder_position_label">%1$s, row %2$d, column %3$d</string>
-    <!-- GitHub release updates. -->
-    <string name="updates_channel">App updates</string>
-    <string name="updates_available">Foyer %1$s available</string>
-    <string name="updates_download_summary">Download from GitHub and open to install.</string>
-    <string name="updates_update">Update</string>
-    <string name="updates_skip">Skip</string>
-    <string name="updates_question">Check for updates?</string>
-    <string name="updates_consent_summary">Check GitHub daily for new versions.</string>
-    <string name="updates_no">No</string>
-    <string name="updates_yes">Yes</string>
-    <string name="updates_automatic">Check automatically</string>
-    <string name="updates_daily">Checks GitHub once a day</string>
-    <string name="updates_current">Up to date</string>
-    <string name="updates_error">Check your connection and try again.</string>
-    <string name="updates_no_browser">No browser found to download the update.</string>
-    <string name="updates_notifications_disabled">Allow notifications to get update alerts.</string>
-    <string name="updates_notifications_action">Notification settings</string>
-    <string name="updates_checking">Checking…</string>
-    <string name="updates_check">Check now</string>
-    <string name="updates_title">Updates</string>
-    <string name="updates_installed">Version %1$s</string>
-    <string name="updates_download">Download</string>
-    <string name="updates_back">Back</string>
-    <string name="updates_recheck_error">Couldn’t refresh. Showing the last found version.</string>
-    <string name="updates_preference_summary">Automatic checks</string>
-    <string name="updates_checking_title">Checking for updates</string>
-    <string name="updates_error_title">Couldn’t check</string>
-    <string name="updates_idle_title">Check for updates</string>
-    <string name="updates_previous_result">Found Foyer %1$s earlier.</string>
-    <string name="updates_notifications_title">Notifications are off</string>
 </resources>

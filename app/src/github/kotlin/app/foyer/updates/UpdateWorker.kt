@@ -17,7 +17,6 @@ import java.util.concurrent.TimeUnit
 
 internal const val UPDATE_NOTIFICATION = 1001
 internal fun Context.updatePreferences() = getSharedPreferences("updates", Context.MODE_PRIVATE)
-internal fun Context.installedVersion(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
 
 class UpdateWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
