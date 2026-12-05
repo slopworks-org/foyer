@@ -26,21 +26,22 @@ Foyer replaces paged Android home screens with one continuous vertical grid of a
 
 App and shortcut search is deterministic: no history, no usage ranking, so the same query always puts the same app in the same spot. It tolerates typos, swapped keyboard layouts (`ntktuhfv` → Telegram), Cyrillic/Latin transliteration (`ютуб` → YouTube), and custom aliases.
 
-No account, no analytics, and no tracking. Network access is only used for optional, opt-in update checks against GitHub Releases.
+No account, no analytics, and no tracking. The Google Play build has no network permission; the GitHub APK build only uses network access for optional, opt-in update checks against GitHub Releases. See the [privacy policy](PRIVACY.md).
 
 ## Install
 
 Requires **Android 12 (API 31) or later**.
 
-1. Download and install the APK from the [latest release](https://github.com/slopworks-org/foyer/releases/latest).
+1. Download and install the APK from the [latest release](https://github.com/slopworks-org/foyer/releases/latest) (or see the [Google Play guide](docs/google-play.md) for Play App Bundle builds).
 2. Open **Foyer** and tap **Set as default**.
 
 ## Build
 
 ```sh
-./gradlew :app:installRelease   # build & install locally (signed with your debug key)
-./gradlew :app:installDebug     # side-by-side dev build (org.slopworks.dev)
-./gradlew check                 # lint and unit tests
+./gradlew :app:installGithubRelease  # build & install GitHub APK locally (signed with your debug key)
+./gradlew :app:installGithubDebug    # side-by-side dev build (org.slopworks.dev)
+./gradlew :app:bundlePlayRelease     # build Google Play App Bundle (app-play-release.aab)
+./gradlew check                      # lint and unit tests
 ```
 
 ## License

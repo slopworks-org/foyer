@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- GitHub release updates. -->
+    <string name="updates_channel">Обновления приложения</string>
+    <string name="updates_available">Доступна Foyer %1$s</string>
+    <string name="updates_download_summary">Скачайте с GitHub и откройте для установки.</string>
+    <string name="updates_update">Обновить</string>
+    <string name="updates_skip">Пропустить</string>
+    <string name="updates_question">Проверять обновления?</string>
+    <string name="updates_consent_summary">Раз в день проверять новые версии на GitHub.</string>
+    <string name="updates_no">Нет</string>
+    <string name="updates_yes">Да</string>
+    <string name="updates_automatic">Проверять автоматически</string>
+    <string name="updates_daily">Проверка на GitHub раз в день</string>
+    <string name="updates_current">Последняя версия</string>
+    <string name="updates_error">Проверьте подключение и попробуйте снова.</string>
+    <string name="updates_no_browser">Нет браузера для скачивания обновления.</string>
+    <string name="updates_notifications_disabled">Разрешите уведомления, чтобы узнавать об обновлениях.</string>
+    <string name="updates_notifications_action">Настроить уведомления</string>
+    <string name="updates_checking">Проверка…</string>
+    <string name="updates_check">Проверить</string>
+    <string name="updates_title">Обновления</string>
+    <string name="updates_installed">Версия %1$s</string>
+    <string name="updates_download">Скачать</string>
+    <string name="updates_recheck_error">Не удалось обновить данные. Показана ранее найденная версия.</string>
+    <string name="updates_preference_summary">Автопроверка</string>
+    <string name="updates_checking_title">Проверка обновлений</string>
+    <string name="updates_error_title">Не удалось проверить</string>
+    <string name="updates_idle_title">Проверить обновления</string>
+    <string name="updates_previous_result">Ранее найдена Foyer %1$s.</string>
+    <string name="updates_notifications_title">Уведомления выключены</string>
+</resources>
