@@ -63,6 +63,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+
+    lint {
+        error += "MissingTranslation"
+        error += "ExtraTranslation"
+    }
 }
 
 androidComponents {
