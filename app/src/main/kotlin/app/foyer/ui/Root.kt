@@ -99,6 +99,7 @@ fun FoyerRoot(state: LauncherState) {
                 SearchPanel(
                     state = state,
                     searchable = searchable,
+                    settings = layout.settings,
                     modifier = Modifier
                         .graphicsLayer {
                             // Closed: moved off screen, so it neither shows nor catches touches.

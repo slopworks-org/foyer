@@ -130,6 +130,8 @@ data class Settings(
     val showAppLabels: Boolean = false,
     /** Null means the update-check question has not been answered. */
     val updateChecks: Boolean? = null,
+    /** Null means the Enter-to-search-the-web question has not been answered. */
+    val enterWebSearch: Boolean? = null,
     val columns: Int = 5,
 )
 

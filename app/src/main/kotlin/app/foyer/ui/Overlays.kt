@@ -903,6 +903,13 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
                                 SettingSwitch(stringResource(R.string.settings_four_column_grid), null, settings.columns == 4) { fourColumns ->
                                     state.graph.layout.edit { Edits.setColumns(it, if (fourColumns) 4 else 5) }
                                 }
+                                SettingSwitch(
+                                    stringResource(R.string.settings_enter_web_search),
+                                    stringResource(R.string.settings_enter_web_search_subtitle),
+                                    settings.enterWebSearch == true,
+                                ) {
+                                    edit { s -> s.copy(enterWebSearch = it) }
+                                }
                                 if (updates != null) {
                                     updates.PreferenceRow(settings.updateChecks == true) {
                                         updatesBack.finishImmediately { updatesOpen = false }

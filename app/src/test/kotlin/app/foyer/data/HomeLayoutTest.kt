@@ -108,4 +108,17 @@ class HomeLayoutTest {
             assertEquals(answer, json.decodeFromString<HomeLayout>(reencoded).settings.updateChecks)
         }
     }
+
+    @Test fun settingsPreserveEnterWebSearchAndDefaultToNullWhenMissing() {
+        assertNull(HomeLayout().settings.enterWebSearch)
+        assertNull(json.decodeFromString<HomeLayout>("{}").settings.enterWebSearch)
+        assertNull(json.decodeFromString<HomeLayout>("""{"settings":{"columns":4}}""").settings.enterWebSearch)
+        for (answer in listOf(false, true)) {
+            val raw = """{"settings":{"enterWebSearch":$answer}}"""
+            val decoded = json.decodeFromString<HomeLayout>(raw)
+            assertEquals(answer, decoded.settings.enterWebSearch)
+            val reencoded = json.encodeToString(HomeLayout.serializer(), decoded)
+            assertEquals(answer, json.decodeFromString<HomeLayout>(reencoded).settings.enterWebSearch)
+        }
+    }
 }
