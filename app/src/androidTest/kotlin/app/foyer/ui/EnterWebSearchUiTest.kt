@@ -59,6 +59,7 @@ class EnterWebSearchUiTest {
             rule.waitForIdle()
             block(state, webSearches)
         } finally {
+            rule.mainClock.autoAdvance = true
             rule.runOnUiThread {
                 state.closeSearch(animated = false)
                 state.settingsOpen = false
@@ -70,6 +71,13 @@ class EnterWebSearchUiTest {
     private fun openSearchAndWait(state: LauncherState) {
         rule.runOnIdle { state.openSearch() }
         rule.waitUntil(5_000) { state.searchOpen && state.searchProgress.value > 0.99f }
+    }
+
+    private fun waitForPrompt() {
+        rule.waitUntil(2_000) {
+            rule.onAllNodesWithTag("enter_web_search_prompt").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("enter_web_search_prompt").assertIsDisplayed()
     }
 
     private fun waitForPersistedEnterWebSearch(expected: Boolean) {
@@ -91,9 +99,7 @@ class EnterWebSearchUiTest {
         openSearchAndWait(state)
 
         rule.onNode(hasSetTextAction()).performTextInput(noResultsQuery)
-        rule.waitForIdle()
-
-        rule.onNodeWithTag("enter_web_search_prompt").assertIsDisplayed()
+        waitForPrompt()
         rule.onNodeWithTag("web_search_row").assertIsDisplayed()
         rule.onNodeWithTag("web_search_enter_badge").assertDoesNotExist()
 
@@ -103,14 +109,13 @@ class EnterWebSearchUiTest {
         assertTrue(webSearches.isEmpty())
         assertNull(rule.activity.graph.layout.layout.value.settings.enterWebSearch)
 
-        // Clearing query hides the prompt without answering; re-entering shows it again.
+        // Clearing query hides the prompt without answering; re-entering shows it again after pause.
         rule.onNode(hasSetTextAction()).performTextReplacement("")
         rule.waitForIdle()
         rule.onNodeWithTag("enter_web_search_prompt").assertDoesNotExist()
 
         rule.onNode(hasSetTextAction()).performTextInput(noResultsQuery)
-        rule.waitForIdle()
-        rule.onNodeWithTag("enter_web_search_prompt").assertIsDisplayed()
+        waitForPrompt()
         assertNull(rule.activity.graph.layout.layout.value.settings.enterWebSearch)
     }
 
@@ -119,8 +124,7 @@ class EnterWebSearchUiTest {
         openSearchAndWait(state)
 
         rule.onNode(hasSetTextAction()).performTextInput(noResultsQuery)
-        rule.waitForIdle()
-        rule.onNodeWithTag("enter_web_search_prompt").assertIsDisplayed()
+        waitForPrompt()
 
         rule.onNodeWithText(rule.activity.getString(R.string.search_enter_web_prompt_yes)).performClick()
         rule.waitForIdle()
@@ -154,8 +158,7 @@ class EnterWebSearchUiTest {
         openSearchAndWait(state)
 
         rule.onNode(hasSetTextAction()).performTextInput(noResultsQuery)
-        rule.waitForIdle()
-        rule.onNodeWithTag("enter_web_search_prompt").assertIsDisplayed()
+        waitForPrompt()
 
         rule.onNodeWithText(rule.activity.getString(R.string.search_enter_web_prompt_no)).performClick()
         rule.waitForIdle()
@@ -214,8 +217,7 @@ class EnterWebSearchUiTest {
         openSearchAndWait(state)
 
         rule.onNode(hasSetTextAction()).performTextInput(noResultsQuery)
-        rule.waitForIdle()
-        rule.onNodeWithTag("enter_web_search_prompt").assertIsDisplayed()
+        waitForPrompt()
 
         rule.onNodeWithText(rule.activity.getString(R.string.search_enter_web_prompt_yes)).performClick()
         rule.waitForIdle()
@@ -236,8 +238,7 @@ class EnterWebSearchUiTest {
         openSearchAndWait(state)
 
         rule.onNode(hasSetTextAction()).performTextInput(noResultsQuery)
-        rule.waitForIdle()
-        rule.onNodeWithTag("enter_web_search_prompt").assertIsDisplayed()
+        waitForPrompt()
 
         rule.onNodeWithText(rule.activity.getString(R.string.search_enter_web_prompt_no)).performClick()
         rule.waitForIdle()
@@ -253,5 +254,90 @@ class EnterWebSearchUiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("enter_web_search_confirmation").assertDoesNotExist()
         rule.onNodeWithTag("enter_web_search_prompt").assertDoesNotExist()
+    }
+
+    @Test fun promptWaitsForTypingPauseStaysAcrossEmptyEditsAndHidesImmediatelyOnMatch() = withFoyer { state, _ ->
+        val matchingQuery = rule.activity.graph.apps.apps.value.first { it.label.isNotBlank() }.label
+        openSearchAndWait(state)
+
+        rule.mainClock.autoAdvance = false
+        try {
+            // Quick edit to no-results and immediately back before debounce should not flash the prompt.
+            rule.runOnUiThread { state.query = "zzzxq_typo" }
+            rule.mainClock.advanceTimeBy(ENTER_WEB_PROMPT_DEBOUNCE_MS - 100)
+            rule.onNodeWithTag("enter_web_search_prompt").assertDoesNotExist()
+            rule.runOnUiThread { state.query = matchingQuery }
+            rule.mainClock.advanceTimeBy(ENTER_WEB_PROMPT_DEBOUNCE_MS + 100)
+            rule.onNodeWithTag("enter_web_search_prompt").assertDoesNotExist()
+
+            // Pausing on a no-results query shows the prompt only after the debounce elapses.
+            rule.runOnUiThread { state.query = "zzzxq_pause_1" }
+            rule.mainClock.advanceTimeBy(ENTER_WEB_PROMPT_DEBOUNCE_MS - 100)
+            rule.onNodeWithTag("enter_web_search_prompt").assertDoesNotExist()
+            rule.mainClock.advanceTimeBy(400)
+            rule.onNodeWithTag("enter_web_search_prompt").assertIsDisplayed()
+
+            // Editing to another no-results query keeps the prompt visible without blinking off.
+            rule.runOnUiThread { state.query = "zzzxq_pause_2" }
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNodeWithTag("enter_web_search_prompt").assertIsDisplayed()
+
+            // Switching back to a matching query removes the prompt on the very next frame (no exit animation drain).
+            rule.runOnUiThread { state.query = matchingQuery }
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNodeWithTag("enter_web_search_prompt").assertDoesNotExist()
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun pressingEnterBeforeDebounceRevealsPromptImmediately() = withFoyer { state, webSearches ->
+        val noResultsQuery = "zzzxq_enter_before_debounce"
+        openSearchAndWait(state)
+
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnUiThread { state.query = noResultsQuery }
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNodeWithTag("enter_web_search_prompt").assertDoesNotExist()
+
+            // Pressing Enter before the 350ms debounce elapses reveals the prompt immediately.
+            rule.onNode(hasSetTextAction()).performImeAction()
+            rule.mainClock.advanceTimeByFrame()
+            assertTrue(webSearches.isEmpty())
+            assertNull(rule.activity.graph.layout.layout.value.settings.enterWebSearch)
+            rule.onNodeWithTag("enter_web_search_prompt").assertExists()
+
+            // Still well before the 350ms debounce, the prompt finishes entering and is displayed.
+            rule.mainClock.advanceTimeBy(160)
+            rule.onNodeWithTag("enter_web_search_prompt").assertIsDisplayed()
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun webSearchBadgeUpdatesInSingleFrameWhenEnterWebSearchEnabled() = withFoyer(
+        initialSettings = Settings(enterWebSearch = true),
+    ) { state, _ ->
+        val matchingQuery = rule.activity.graph.apps.apps.value.first { it.label.isNotBlank() }.label
+        val noResultsQuery = "zzzxq_badge_snap"
+        openSearchAndWait(state)
+
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnUiThread { state.query = matchingQuery }
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNodeWithTag("web_search_enter_badge").assertDoesNotExist()
+
+            rule.runOnUiThread { state.query = noResultsQuery }
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNodeWithTag("web_search_enter_badge").assertIsDisplayed()
+
+            rule.runOnUiThread { state.query = matchingQuery }
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNodeWithTag("web_search_enter_badge").assertDoesNotExist()
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
     }
 }

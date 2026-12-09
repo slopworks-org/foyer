@@ -80,9 +80,10 @@ internal fun resolveEnterWebSearchBannerState(
     hasHits: Boolean,
     enterWebSearch: Boolean?,
     choiceFeedback: Boolean?,
+    promptReady: Boolean = true,
 ): EnterWebSearchBannerState = when {
     query.isBlank() || hasHits -> EnterWebSearchBannerState.Hidden
-    enterWebSearch == null -> EnterWebSearchBannerState.Prompt
+    enterWebSearch == null -> if (promptReady) EnterWebSearchBannerState.Prompt else EnterWebSearchBannerState.Hidden
     choiceFeedback != null -> EnterWebSearchBannerState.Confirmed(enabled = choiceFeedback)
     else -> EnterWebSearchBannerState.Hidden
 }
@@ -164,7 +165,7 @@ private fun MorphingEnterWebSearchCard(
     val isPrompt = state is EnterWebSearchBannerState.Prompt
     val confirmedEnabled = (state as? EnterWebSearchBannerState.Confirmed)?.enabled == true
 
-    var handledNudge by remember { mutableIntStateOf(nudgeTick) }
+    var handledNudge by remember { mutableIntStateOf(0) }
     val nudgeScale = remember { Animatable(1f) }
     val nudgeOffsetY = remember { Animatable(0f) }
     LaunchedEffect(nudgeTick) {

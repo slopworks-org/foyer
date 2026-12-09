@@ -4,8 +4,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.material3.Icon
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -46,6 +49,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
@@ -132,6 +136,8 @@ private fun Target.content(): Content = when (this) {
     is Target.Shortcut -> ShortcutContent(s.pkg, s.id, s.userSerial, s.label)
 }
 
+internal const val ENTER_WEB_PROMPT_DEBOUNCE_MS = 350L
+
 internal enum class SearchEnterAction { LaunchBest, WebSearch, NudgePrompt, None }
 
 internal fun resolveSearchEnterAction(
@@ -146,6 +152,13 @@ internal fun resolveSearchEnterAction(
     else -> SearchEnterAction.None
 }
 
+internal fun shouldAwaitEnterWebSearchPrompt(
+    searchOpen: Boolean,
+    query: String,
+    hasHits: Boolean,
+    enterWebSearch: Boolean?,
+): Boolean = searchOpen && query.isNotBlank() && !hasHits && enterWebSearch == null
+
 @Composable
 fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings, modifier: Modifier = Modifier) {
     val query = state.query
@@ -157,11 +170,27 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings
     val statusBars = WindowInsets.statusBars
     var choiceFeedback by remember { mutableStateOf<Boolean?>(null) }
     var promptNudgeTick by remember { mutableIntStateOf(0) }
+    var promptReady by remember { mutableStateOf(false) }
+
+    val awaitPrompt = shouldAwaitEnterWebSearchPrompt(
+        searchOpen = state.searchOpen,
+        query = query,
+        hasHits = hits.isNotEmpty(),
+        enterWebSearch = settings.enterWebSearch,
+    )
 
     LaunchedEffect(state.searchOpen, query.isBlank(), hits.isNotEmpty()) {
         if (!state.searchOpen || query.isBlank() || hits.isNotEmpty()) {
             choiceFeedback = null
             promptNudgeTick = 0
+        }
+    }
+    LaunchedEffect(awaitPrompt, query, promptReady) {
+        if (!awaitPrompt) {
+            promptReady = false
+        } else if (!promptReady) {
+            delay(ENTER_WEB_PROMPT_DEBOUNCE_MS)
+            promptReady = true
         }
     }
     LaunchedEffect(choiceFeedback, accessibilityManager) {
@@ -191,7 +220,10 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings
                 launch(best, null)
             }
             SearchEnterAction.WebSearch -> state.actions.webSearch(query)
-            SearchEnterAction.NudgePrompt -> promptNudgeTick++
+            SearchEnterAction.NudgePrompt -> {
+                promptReady = true
+                promptNudgeTick++
+            }
             SearchEnterAction.None -> Unit
         }
     }
@@ -201,6 +233,7 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings
         hasHits = hits.isNotEmpty(),
         enterWebSearch = settings.enterWebSearch,
         choiceFeedback = choiceFeedback,
+        promptReady = promptReady,
     )
 
     // No background of its own: the dock's card grows behind it (see Dock).
@@ -225,7 +258,6 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings
                     AllApps(state, searchable)
                 } else {
                     val listState = rememberLazyListState()
-                    val motion = LocalFoyerMotion.current
                     LaunchedEffect(query) { listState.scrollToItem(0) }
                     // Best result at the bottom: right above the field, closest to the thumb.
                     LazyColumn(
@@ -242,47 +274,33 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings
                                 target = target,
                                 best = i == 0,
                                 onLaunch = { b -> launch(target, b) },
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = motion.fastEffectsSpec(),
-                                    placementSpec = motion.defaultSpatialSpec(),
-                                    fadeOutSpec = motion.fastEffectsSpec(),
-                                ),
                             )
                         }
                         item(key = "web") {
                             WebSearchRow(
                                 highlighted = hits.isEmpty() && settings.enterWebSearch == true,
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = motion.fastEffectsSpec(),
-                                    placementSpec = motion.defaultSpatialSpec(),
-                                    fadeOutSpec = motion.fastEffectsSpec(),
-                                ),
+                                animateHighlight = choiceFeedback == true && hits.isEmpty(),
                             ) { state.actions.webSearch(query) }
                         }
-                        item(key = "enter_web_banner") {
-                            EnterWebSearchBanner(
-                                state = bannerState,
-                                nudgeTick = promptNudgeTick,
-                                onEnable = {
-                                    state.graph.layout.edit {
-                                        it.copy(settings = it.settings.copy(enterWebSearch = true))
-                                    }
-                                    choiceFeedback = true
-                                },
-                                onDismiss = {
-                                    state.graph.layout.edit {
-                                        it.copy(settings = it.settings.copy(enterWebSearch = false))
-                                    }
-                                    choiceFeedback = false
-                                },
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = null,
-                                    placementSpec = motion.defaultSpatialSpec(),
-                                    fadeOutSpec = null,
-                                ),
-                            )
-                        }
                         if (hits.isEmpty()) {
+                            item(key = "enter_web_banner") {
+                                EnterWebSearchBanner(
+                                    state = bannerState,
+                                    nudgeTick = promptNudgeTick,
+                                    onEnable = {
+                                        state.graph.layout.edit {
+                                            it.copy(settings = it.settings.copy(enterWebSearch = true))
+                                        }
+                                        choiceFeedback = true
+                                    },
+                                    onDismiss = {
+                                        state.graph.layout.edit {
+                                            it.copy(settings = it.settings.copy(enterWebSearch = false))
+                                        }
+                                        choiceFeedback = false
+                                    },
+                                )
+                            }
                             item(key = "none") {
                                 Text(
                                     stringResource(R.string.search_no_results),
@@ -290,11 +308,6 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .animateItem(
-                                            fadeInSpec = motion.fastEffectsSpec(),
-                                            placementSpec = null,
-                                            fadeOutSpec = motion.fastEffectsSpec(),
-                                        )
                                         .padding(16.dp),
                                 )
                             }
@@ -482,6 +495,7 @@ private fun ResultRow(
 @Composable
 private fun WebSearchRow(
     highlighted: Boolean,
+    animateHighlight: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -494,26 +508,36 @@ private fun WebSearchRow(
         animationSpec = motion.fastSpatialSpec(),
         label = "web_search_press",
     )
-    val containerColor by animateColorAsState(
-        targetValue = if (highlighted) colors.secondaryContainer else Color.Transparent,
-        animationSpec = motion.defaultEffectsSpec(),
+    val targetContainerColor = if (highlighted) colors.secondaryContainer else Color.Transparent
+    val targetIconContainerColor = if (highlighted) colors.onSecondaryContainer.copy(alpha = 0.14f) else colors.surfaceContainerHighest
+    val targetIconTint = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val targetLabelColor = if (highlighted) colors.onSecondaryContainer else colors.onSurface
+    val highlightColorSpec: AnimationSpec<Color> = if (animateHighlight) motion.defaultEffectsSpec() else snap()
+    val animatedContainerColor by animateColorAsState(
+        targetValue = targetContainerColor,
+        animationSpec = highlightColorSpec,
         label = "web_search_container",
     )
-    val iconContainerColor by animateColorAsState(
-        targetValue = if (highlighted) colors.onSecondaryContainer.copy(alpha = 0.14f) else colors.surfaceContainerHighest,
-        animationSpec = motion.defaultEffectsSpec(),
+    val animatedIconContainerColor by animateColorAsState(
+        targetValue = targetIconContainerColor,
+        animationSpec = highlightColorSpec,
         label = "web_search_icon_bg",
     )
-    val iconTint by animateColorAsState(
-        targetValue = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
-        animationSpec = motion.defaultEffectsSpec(),
+    val animatedIconTint by animateColorAsState(
+        targetValue = targetIconTint,
+        animationSpec = highlightColorSpec,
         label = "web_search_icon_tint",
     )
-    val labelColor by animateColorAsState(
-        targetValue = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
-        animationSpec = motion.defaultEffectsSpec(),
+    val animatedLabelColor by animateColorAsState(
+        targetValue = targetLabelColor,
+        animationSpec = highlightColorSpec,
         label = "web_search_label",
     )
+    // Read target colors directly when snapping so Frame 1 matches ResultRow without 1-frame Animatable lag.
+    val containerColor = if (animateHighlight) animatedContainerColor else targetContainerColor
+    val iconContainerColor = if (animateHighlight) animatedIconContainerColor else targetIconContainerColor
+    val iconTint = if (animateHighlight) animatedIconTint else targetIconTint
+    val labelColor = if (animateHighlight) animatedLabelColor else targetLabelColor
     Row(
         modifier
             .fillMaxWidth()
@@ -561,34 +585,45 @@ private fun WebSearchRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        AnimatedVisibility(
-            visible = highlighted,
-            enter = fadeIn(motion.fastEffectsSpec()) +
-                scaleIn(animationSpec = motion.fastSpatialSpec(), initialScale = 0.5f) +
-                expandHorizontally(animationSpec = motion.fastSpatialSpec(), expandFrom = Alignment.End),
-            exit = fadeOut(motion.fastEffectsSpec()) +
-                scaleOut(animationSpec = motion.fastSpatialSpec(), targetScale = 0.5f) +
-                shrinkHorizontally(animationSpec = motion.fastSpatialSpec(), shrinkTowards = Alignment.End),
-            label = "web_search_enter_badge_vis",
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(colors.onSecondaryContainer.copy(alpha = 0.14f))
-                        .testTag("web_search_enter_badge"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        MenuIcons.ArrowForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = colors.onSecondaryContainer,
-                    )
-                }
+        if (animateHighlight) {
+            val badgeVisible = remember { MutableTransitionState(false) }
+            badgeVisible.targetState = highlighted
+            AnimatedVisibility(
+                visibleState = badgeVisible,
+                enter = fadeIn(motion.fastEffectsSpec()) +
+                    scaleIn(animationSpec = motion.fastSpatialSpec(), initialScale = 0.5f) +
+                    expandHorizontally(animationSpec = motion.fastSpatialSpec(), expandFrom = Alignment.End),
+                exit = fadeOut(motion.fastEffectsSpec()) +
+                    scaleOut(animationSpec = motion.fastSpatialSpec(), targetScale = 0.5f) +
+                    shrinkHorizontally(animationSpec = motion.fastSpatialSpec(), shrinkTowards = Alignment.End),
+                label = "web_search_enter_badge_vis",
+            ) {
+                WebSearchEnterBadge(colors)
             }
+        } else if (highlighted) {
+            WebSearchEnterBadge(colors)
+        }
+    }
+}
+
+@Composable
+private fun WebSearchEnterBadge(colors: ColorScheme) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(colors.onSecondaryContainer.copy(alpha = 0.14f))
+                .testTag("web_search_enter_badge"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                MenuIcons.ArrowForward,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = colors.onSecondaryContainer,
+            )
         }
     }
 }

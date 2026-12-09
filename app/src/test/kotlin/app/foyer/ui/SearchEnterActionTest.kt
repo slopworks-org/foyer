@@ -1,6 +1,8 @@
 package app.foyer.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchEnterActionTest {
@@ -67,6 +69,100 @@ class SearchEnterActionTest {
         assertEquals(
             EnterWebSearchBannerState.Hidden,
             resolveEnterWebSearchBannerState(query = "zzzz", hasHits = false, enterWebSearch = false, choiceFeedback = null),
+        )
+    }
+
+    @Test fun bannerPromptRespectsPromptReadyFlag() {
+        assertEquals(
+            EnterWebSearchBannerState.Hidden,
+            resolveEnterWebSearchBannerState(
+                query = "zzzz",
+                hasHits = false,
+                enterWebSearch = null,
+                choiceFeedback = null,
+                promptReady = false,
+            ),
+        )
+        assertEquals(
+            EnterWebSearchBannerState.Prompt,
+            resolveEnterWebSearchBannerState(
+                query = "zzzz",
+                hasHits = false,
+                enterWebSearch = null,
+                choiceFeedback = null,
+                promptReady = true,
+            ),
+        )
+        assertEquals(
+            EnterWebSearchBannerState.Confirmed(enabled = true),
+            resolveEnterWebSearchBannerState(
+                query = "zzzz",
+                hasHits = false,
+                enterWebSearch = true,
+                choiceFeedback = true,
+                promptReady = false,
+            ),
+        )
+        assertEquals(
+            EnterWebSearchBannerState.Confirmed(enabled = false),
+            resolveEnterWebSearchBannerState(
+                query = "zzzz",
+                hasHits = false,
+                enterWebSearch = false,
+                choiceFeedback = false,
+                promptReady = false,
+            ),
+        )
+    }
+
+    @Test fun shouldAwaitPromptOnlyWhenSearchOpenWithNonBlankEmptyHitsAndUnsetSetting() {
+        assertTrue(
+            shouldAwaitEnterWebSearchPrompt(
+                searchOpen = true,
+                query = "zzzz",
+                hasHits = false,
+                enterWebSearch = null,
+            ),
+        )
+        assertFalse(
+            shouldAwaitEnterWebSearchPrompt(
+                searchOpen = false,
+                query = "zzzz",
+                hasHits = false,
+                enterWebSearch = null,
+            ),
+        )
+        assertFalse(
+            shouldAwaitEnterWebSearchPrompt(
+                searchOpen = true,
+                query = "   ",
+                hasHits = false,
+                enterWebSearch = null,
+            ),
+        )
+        assertFalse(
+            shouldAwaitEnterWebSearchPrompt(
+                searchOpen = true,
+                query = "cam",
+                hasHits = true,
+                enterWebSearch = null,
+            ),
+        )
+        assertFalse(
+            shouldAwaitEnterWebSearchPrompt(
+                searchOpen = true,
+                query = "zzzz",
+                hasHits = false,
+                enterWebSearch = true,
+            ),
+        )
+        assertFalse(
+            shouldAwaitEnterWebSearchPrompt(
+                searchOpen = true,
+                query = "zzzz",
+                hasHits = false,
+                enterWebSearch = false,
+            ),
         )
     }
 }
