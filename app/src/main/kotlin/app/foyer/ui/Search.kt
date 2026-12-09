@@ -79,6 +79,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -151,6 +152,7 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings
     // The whole result — order, best hit, highlights — is a pure function of (index, query).
     val hits = remember(searchable, query) { searchable.index.search(query) }
     val colors = MaterialTheme.colorScheme
+    val accessibilityManager = LocalAccessibilityManager.current
     val lift = keyboardLift()
     val statusBars = WindowInsets.statusBars
     var choiceFeedback by remember { mutableStateOf<Boolean?>(null) }
@@ -162,9 +164,14 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings
             promptNudgeTick = 0
         }
     }
-    LaunchedEffect(choiceFeedback) {
+    LaunchedEffect(choiceFeedback, accessibilityManager) {
         if (choiceFeedback != null) {
-            delay(4500L)
+            val timeoutMs = accessibilityManager?.calculateRecommendedTimeoutMillis(
+                originalTimeoutMillis = 4500L,
+                containsIcons = true,
+                containsText = true,
+            ) ?: 4500L
+            delay(timeoutMs)
             choiceFeedback = null
         }
     }
