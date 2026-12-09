@@ -21,6 +21,12 @@
     <string name="search_widgets">Search widgets</string>
     <string name="search_web">Search the web</string>
     <string name="search_no_results">Nothing found</string>
+    <string name="search_enter_web_prompt_title">Search the web with Enter?</string>
+    <string name="search_enter_web_prompt_body">Press Enter to search when no apps match.</string>
+    <string name="search_enter_web_prompt_yes">Turn on</string>
+    <string name="search_enter_web_prompt_no">Not now</string>
+    <string name="search_enter_web_enabled_hint">Enabled. You can change this in Settings.</string>
+    <string name="search_enter_web_disabled_hint">Disabled. You can change this in Settings.</string>
     <string name="work_profile">Work profile</string>
 
     <string name="aliases_hint">Other names search will find this app by. Separate them with commas.</string>
@@ -31,6 +37,8 @@
     <string name="settings_themed_icons">Themed icons</string>
     <string name="settings_app_labels">App labels</string>
     <string name="settings_four_column_grid">4-column grid</string>
+    <string name="settings_enter_web_search">Search the web with Enter</string>
+    <string name="settings_enter_web_search_subtitle">When no apps are found</string>
     <string name="settings_default_home_title">Foyer isn’t your default home app</string>
     <string name="settings_default_home_action">Set as default</string>
     <string name="settings_version" translatable="false">%1$s %2$s</string>

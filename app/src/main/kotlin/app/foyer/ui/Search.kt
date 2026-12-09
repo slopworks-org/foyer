@@ -2,9 +2,17 @@ package app.foyer.ui
 
 import androidx.compose.ui.unit.Density
 import androidx.compose.material3.Icon
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,8 +52,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
@@ -57,6 +67,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -68,7 +79,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -87,8 +100,10 @@ import app.foyer.Searchable
 import app.foyer.data.AppContent
 import app.foyer.data.AppInfo
 import app.foyer.data.Content
+import app.foyer.data.Settings
 import app.foyer.data.ShortcutContent
 import app.foyer.search.SearchHit
+import kotlinx.coroutines.delay
 
 /** How far the keyboard currently reaches above the navigation bar, in px (animates with it). */
 @Composable
@@ -117,14 +132,49 @@ private fun Target.content(): Content = when (this) {
     is Target.Shortcut -> ShortcutContent(s.pkg, s.id, s.userSerial, s.label)
 }
 
+internal enum class SearchEnterAction { LaunchBest, WebSearch, NudgePrompt, None }
+
+internal fun resolveSearchEnterAction(
+    query: String,
+    hasHits: Boolean,
+    enterWebSearch: Boolean?,
+): SearchEnterAction = when {
+    hasHits -> SearchEnterAction.LaunchBest
+    query.isBlank() -> SearchEnterAction.None
+    enterWebSearch == true -> SearchEnterAction.WebSearch
+    enterWebSearch == null -> SearchEnterAction.NudgePrompt
+    else -> SearchEnterAction.None
+}
+
 @Composable
-fun SearchPanel(state: LauncherState, searchable: Searchable, modifier: Modifier = Modifier) {
+fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings, modifier: Modifier = Modifier) {
     val query = state.query
     // The whole result — order, best hit, highlights — is a pure function of (index, query).
     val hits = remember(searchable, query) { searchable.index.search(query) }
     val colors = MaterialTheme.colorScheme
+    val accessibilityManager = LocalAccessibilityManager.current
     val lift = keyboardLift()
     val statusBars = WindowInsets.statusBars
+    var choiceFeedback by remember { mutableStateOf<Boolean?>(null) }
+    var promptNudgeTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(state.searchOpen, query.isBlank(), hits.isNotEmpty()) {
+        if (!state.searchOpen || query.isBlank() || hits.isNotEmpty()) {
+            choiceFeedback = null
+            promptNudgeTick = 0
+        }
+    }
+    LaunchedEffect(choiceFeedback, accessibilityManager) {
+        if (choiceFeedback != null) {
+            val timeoutMs = accessibilityManager?.calculateRecommendedTimeoutMillis(
+                originalTimeoutMillis = 4500L,
+                containsIcons = true,
+                containsText = true,
+            ) ?: 4500L
+            delay(timeoutMs)
+            choiceFeedback = null
+        }
+    }
 
     fun launch(t: Target, bounds: android.graphics.Rect?) {
         state.lastLaunchedTarget = null
@@ -135,10 +185,23 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, modifier: Modifier
     }
 
     fun launchBest() {
-        // No match → Enter does nothing. Never falls through to a web search.
-        val best = hits.firstOrNull()?.let(searchable::resolve) ?: return
-        launch(best, null)
+        when (resolveSearchEnterAction(query, hits.isNotEmpty(), settings.enterWebSearch)) {
+            SearchEnterAction.LaunchBest -> {
+                val best = hits.firstOrNull()?.let(searchable::resolve) ?: return
+                launch(best, null)
+            }
+            SearchEnterAction.WebSearch -> state.actions.webSearch(query)
+            SearchEnterAction.NudgePrompt -> promptNudgeTick++
+            SearchEnterAction.None -> Unit
+        }
     }
+
+    val bannerState = resolveEnterWebSearchBannerState(
+        query = query,
+        hasHits = hits.isNotEmpty(),
+        enterWebSearch = settings.enterWebSearch,
+        choiceFeedback = choiceFeedback,
+    )
 
     // No background of its own: the dock's card grows behind it (see Dock).
     Box(modifier.fillMaxSize()) {
@@ -162,6 +225,7 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, modifier: Modifier
                     AllApps(state, searchable)
                 } else {
                     val listState = rememberLazyListState()
+                    val motion = LocalFoyerMotion.current
                     LaunchedEffect(query) { listState.scrollToItem(0) }
                     // Best result at the bottom: right above the field, closest to the thumb.
                     LazyColumn(
@@ -172,17 +236,66 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, modifier: Modifier
                     ) {
                         itemsIndexed(hits, key = { _, h -> h.item.key }) { i, hit ->
                             val target = searchable.resolve(hit) ?: return@itemsIndexed
-                            ResultRow(state, hit, target, best = i == 0, onLaunch = { b -> launch(target, b) })
+                            ResultRow(
+                                state = state,
+                                hit = hit,
+                                target = target,
+                                best = i == 0,
+                                onLaunch = { b -> launch(target, b) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.fastEffectsSpec(),
+                                    placementSpec = motion.defaultSpatialSpec(),
+                                    fadeOutSpec = motion.fastEffectsSpec(),
+                                ),
+                            )
                         }
-                        // Tap only: Enter stays with the best local hit, or does nothing.
-                        item(key = "web") { WebSearchRow { state.actions.webSearch(query) } }
+                        item(key = "web") {
+                            WebSearchRow(
+                                highlighted = hits.isEmpty() && settings.enterWebSearch == true,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.fastEffectsSpec(),
+                                    placementSpec = motion.defaultSpatialSpec(),
+                                    fadeOutSpec = motion.fastEffectsSpec(),
+                                ),
+                            ) { state.actions.webSearch(query) }
+                        }
+                        item(key = "enter_web_banner") {
+                            EnterWebSearchBanner(
+                                state = bannerState,
+                                nudgeTick = promptNudgeTick,
+                                onEnable = {
+                                    state.graph.layout.edit {
+                                        it.copy(settings = it.settings.copy(enterWebSearch = true))
+                                    }
+                                    choiceFeedback = true
+                                },
+                                onDismiss = {
+                                    state.graph.layout.edit {
+                                        it.copy(settings = it.settings.copy(enterWebSearch = false))
+                                    }
+                                    choiceFeedback = false
+                                },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = null,
+                                    placementSpec = motion.defaultSpatialSpec(),
+                                    fadeOutSpec = null,
+                                ),
+                            )
+                        }
                         if (hits.isEmpty()) {
                             item(key = "none") {
                                 Text(
                                     stringResource(R.string.search_no_results),
                                     color = colors.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(
+                                            fadeInSpec = motion.fastEffectsSpec(),
+                                            placementSpec = null,
+                                            fadeOutSpec = motion.fastEffectsSpec(),
+                                        )
+                                        .padding(16.dp),
                                 )
                             }
                         }
@@ -278,7 +391,14 @@ internal fun searchDragSession(
 )
 
 @Composable
-private fun ResultRow(state: LauncherState, hit: SearchHit, target: Target, best: Boolean, onLaunch: (android.graphics.Rect) -> Unit) {
+private fun ResultRow(
+    state: LauncherState,
+    hit: SearchHit,
+    target: Target,
+    best: Boolean,
+    onLaunch: (android.graphics.Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     var pressed by remember { mutableStateOf(false) }
@@ -312,7 +432,7 @@ private fun ResultRow(state: LauncherState, hit: SearchHit, target: Target, best
         }
     }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .scale(scale)
@@ -358,24 +478,118 @@ private fun ResultRow(state: LauncherState, hit: SearchHit, target: Target, best
     }
 }
 
-/** Hands the query to the browser. Never the best hit, so Enter cannot end up on the web. */
+/** Hands the query to the browser. Highlighted as the primary Enter action when enabled on empty results. */
 @Composable
-private fun WebSearchRow(onClick: () -> Unit) {
+private fun WebSearchRow(
+    highlighted: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
+    val motion = LocalFoyerMotion.current
+    val currentOnClick by rememberUpdatedState(onClick)
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "web_search_press",
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (highlighted) colors.secondaryContainer else Color.Transparent,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "web_search_container",
+    )
+    val iconContainerColor by animateColorAsState(
+        targetValue = if (highlighted) colors.onSecondaryContainer.copy(alpha = 0.14f) else colors.surfaceContainerHighest,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "web_search_icon_bg",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "web_search_icon_tint",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "web_search_label",
+    )
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
+            .scale(scale)
             .clip(RoundedCornerShape(20.dp))
-            .pointerInput(onClick) { detectTapGestures { onClick() } }
+            .background(containerColor)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            pressed = false
+                        }
+                    },
+                    onTap = { currentOnClick() },
+                )
+            }
+            .testTag("web_search_row")
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(colors.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            Icon(MenuIcons.Public, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(iconContainerColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                MenuIcons.Public,
+                null,
+                Modifier.size(22.dp),
+                tint = iconTint,
+            )
         }
         Spacer(Modifier.width(16.dp))
-        Text(stringResource(R.string.search_web), color = colors.onSurface, fontSize = 16.sp, maxLines = 1)
+        Text(
+            stringResource(R.string.search_web),
+            color = labelColor,
+            fontSize = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        AnimatedVisibility(
+            visible = highlighted,
+            enter = fadeIn(motion.fastEffectsSpec()) +
+                scaleIn(animationSpec = motion.fastSpatialSpec(), initialScale = 0.5f) +
+                expandHorizontally(animationSpec = motion.fastSpatialSpec(), expandFrom = Alignment.End),
+            exit = fadeOut(motion.fastEffectsSpec()) +
+                scaleOut(animationSpec = motion.fastSpatialSpec(), targetScale = 0.5f) +
+                shrinkHorizontally(animationSpec = motion.fastSpatialSpec(), shrinkTowards = Alignment.End),
+            label = "web_search_enter_badge_vis",
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(colors.onSecondaryContainer.copy(alpha = 0.14f))
+                        .testTag("web_search_enter_badge"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        MenuIcons.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.onSecondaryContainer,
+                    )
+                }
+            }
+        }
     }
 }
 

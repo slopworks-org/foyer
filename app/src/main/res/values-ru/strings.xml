@@ -19,6 +19,12 @@
     <string name="search_widgets">Поиск виджетов</string>
     <string name="search_web">Искать в интернете</string>
     <string name="search_no_results">Ничего не найдено</string>
+    <string name="search_enter_web_prompt_title">Искать в интернете по Enter?</string>
+    <string name="search_enter_web_prompt_body">Нажимайте Enter для веб-поиска, если приложения не найдены.</string>
+    <string name="search_enter_web_prompt_yes">Включить</string>
+    <string name="search_enter_web_prompt_no">Не сейчас</string>
+    <string name="search_enter_web_enabled_hint">Включено. Можно изменить в настройках.</string>
+    <string name="search_enter_web_disabled_hint">Отключено. Можно изменить в настройках.</string>
     <string name="work_profile">Рабочий профиль</string>
 
     <string name="aliases_hint">Другие названия, по которым поиск найдёт приложение. Через запятую.</string>
@@ -29,6 +35,8 @@
     <string name="settings_themed_icons">Тематические значки</string>
     <string name="settings_app_labels">Подписи приложений</string>
     <string name="settings_four_column_grid">Сетка в 4 столбца</string>
+    <string name="settings_enter_web_search">Поиск в интернете по Enter</string>
+    <string name="settings_enter_web_search_subtitle">Когда приложения не найдены</string>
     <string name="settings_default_home_title">Foyer не выбран главным экраном</string>
     <string name="settings_default_home_action">Сделать по умолчанию</string>
 
