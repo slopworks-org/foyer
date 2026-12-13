@@ -186,7 +186,7 @@ private fun widgetGridBounds(state: LauncherState, item: HomeItem): Rect {
 /** Dock card: a grab handle on top, then the icon row. */
 private val DOCK_HANDLE = 16.dp
 private val DOCK_ICON_PAD = 12.dp
-private val DOCK_CORNER = 32.dp
+internal val DOCK_CORNER = 32.dp
 
 internal fun dockHeight(iconSize: Dp): Dp = DOCK_HANDLE + iconSize + DOCK_ICON_PAD * 2 + SEARCH_BAR_HEIGHT + SEARCH_BAR_BOTTOM
 
@@ -1060,16 +1060,22 @@ private fun Dock(
 }
 
 /**
- * The display's own bottom corner radii (left, right). The dock follows them: invisible at
- * rest, but when the system shrinks home into a card (swipe up from the navigation handle)
- * the dock keeps the screen's shape instead of showing square corners.
+ * Bottom corner radii for the dock: follow the display's own bottom corners (so the dock
+ * keeps rounded corners when the system shrinks home into a card), capped at [DOCK_CORNER]
+ * so the bottom never rounds more than the top on screenshots of heavily rounded displays.
  */
+internal fun dockBottomCorners(displayLeft: Dp, displayRight: Dp): Pair<Dp, Dp> =
+    displayLeft.coerceIn(0.dp, DOCK_CORNER) to displayRight.coerceIn(0.dp, DOCK_CORNER)
+
 @Composable
 private fun displayBottomCorners(): Pair<Dp, Dp> {
     val insets = LocalView.current.rootWindowInsets ?: return 0.dp to 0.dp
     val density = LocalDensity.current
     fun radius(position: Int) = with(density) { (insets.getRoundedCorner(position)?.radius ?: 0).toDp() }
-    return radius(RoundedCorner.POSITION_BOTTOM_LEFT) to radius(RoundedCorner.POSITION_BOTTOM_RIGHT)
+    return dockBottomCorners(
+        radius(RoundedCorner.POSITION_BOTTOM_LEFT),
+        radius(RoundedCorner.POSITION_BOTTOM_RIGHT),
+    )
 }
 
 /** Looks like a field, but only opens search: the dock's own tap and pull handle it. */
