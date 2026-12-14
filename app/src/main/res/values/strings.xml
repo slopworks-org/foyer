@@ -39,6 +39,10 @@
     <string name="settings_four_column_grid">4-column grid</string>
     <string name="settings_enter_web_search">Search the web with Enter</string>
     <string name="settings_enter_web_search_subtitle">When no apps are found</string>
+    <string name="settings_split_shade">Split notification shade</string>
+    <string name="settings_split_shade_notifications_left">Left for notifications, right for Quick Settings</string>
+    <string name="settings_split_shade_quick_settings_left">Left for Quick Settings, right for notifications</string>
+    <string name="settings_split_shade_swap">Swap sides</string>
     <string name="settings_default_home_title">Foyer isn’t your default home app</string>
     <string name="settings_default_home_action">Set as default</string>
     <string name="settings_version" translatable="false">%1$s %2$s</string>

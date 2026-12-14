@@ -37,6 +37,10 @@
     <string name="settings_four_column_grid">Сетка в 4 столбца</string>
     <string name="settings_enter_web_search">Поиск в интернете по Enter</string>
     <string name="settings_enter_web_search_subtitle">Когда приложения не найдены</string>
+    <string name="settings_split_shade">Раздельная шторка</string>
+    <string name="settings_split_shade_notifications_left">Слева — уведомления, справа — быстрые настройки</string>
+    <string name="settings_split_shade_quick_settings_left">Слева — быстрые настройки, справа — уведомления</string>
+    <string name="settings_split_shade_swap">Поменять стороны</string>
     <string name="settings_default_home_title">Foyer не выбран главным экраном</string>
     <string name="settings_default_home_action">Сделать по умолчанию</string>
 

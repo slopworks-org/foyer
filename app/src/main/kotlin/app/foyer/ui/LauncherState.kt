@@ -50,6 +50,7 @@ interface LauncherActions {
     fun wallpaper()
     fun requestDefaultHome()
     fun expandNotifications()
+    fun expandQuickSettings()
     fun webSearch(query: String)
     fun addWidget(info: AppWidgetProviderInfo, x: Int, y: Int)
     fun reconfigureWidget(widgetId: Int)

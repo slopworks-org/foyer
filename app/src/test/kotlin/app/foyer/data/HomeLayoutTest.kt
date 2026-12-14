@@ -121,4 +121,29 @@ class HomeLayoutTest {
             assertEquals(answer, json.decodeFromString<HomeLayout>(reencoded).settings.enterWebSearch)
         }
     }
+
+    @Test fun settingsSplitShadeDefaultsOmitDefaultsAndRoundTrip() {
+        val encodeNoDefaults = Json { classDiscriminator = "type"; ignoreUnknownKeys = true; encodeDefaults = false }
+        val defaults = HomeLayout().settings
+        assertFalse(defaults.splitShade)
+        assertFalse(defaults.swapSplitShade)
+
+        val decodedEmpty = json.decodeFromString<HomeLayout>("{}").settings
+        assertFalse(decodedEmpty.splitShade)
+        assertFalse(decodedEmpty.swapSplitShade)
+
+        val defaultEncoded = encodeNoDefaults.encodeToString(HomeLayout.serializer(), HomeLayout())
+        assertFalse(defaultEncoded.contains("splitShade"))
+        assertFalse(defaultEncoded.contains("swapSplitShade"))
+
+        for (split in listOf(false, true)) {
+            for (swap in listOf(false, true)) {
+                val original = HomeLayout(settings = Settings(splitShade = split, swapSplitShade = swap))
+                val encoded = encodeNoDefaults.encodeToString(HomeLayout.serializer(), original)
+                val decoded = json.decodeFromString<HomeLayout>(encoded)
+                assertEquals(split, decoded.settings.splitShade)
+                assertEquals(swap, decoded.settings.swapSplitShade)
+            }
+        }
+    }
 }

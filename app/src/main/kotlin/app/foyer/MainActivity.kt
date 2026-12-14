@@ -163,6 +163,8 @@ class MainActivity : ComponentActivity(), LauncherActions {
 
     override fun expandNotifications() = StatusBar.expandNotifications(this)
 
+    override fun expandQuickSettings() = StatusBar.expandQuickSettings(this)
+
     override fun webSearch(query: String) = Launch.webSearch(this, query)
 
     override fun addWidget(info: AppWidgetProviderInfo, x: Int, y: Int) {
