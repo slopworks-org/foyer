@@ -482,26 +482,39 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         }
     }
 
+    internal val hasSearchUi: Boolean
+        get() = searchOpen || searchActive || searchDragging || searchProgress.value > 0.001f
+
     fun dismissOverlays() {
         if (openFolder != null) { keyboard?.hide(); focusManager?.clearFocus() }
         menu = null
+        menuOwner = null
         selectedWidget = null
         selectedFolder = null
+        draggingWidgetEdge = null
         openFolder = null
     }
 
-    /** Home button while already home: peel off one layer; with nothing open, go back to the top. */
+    /** Home button pressed: cancel drag and dismiss all overlays/search; if already visible and idle, scroll feed to the top. */
     fun onHomePressed(wasVisible: Boolean) {
+        val searchVisible = hasSearchUi
+        val hadOverlay = drag != null || draggingWidgetEdge != null || openFolder != null || menu != null ||
+            hasItemSelection || widgetPickerAt != null || settingsOpen || searchVisible || aliasEditor != null
+        val hadTextOverlay = openFolder != null || widgetPickerAt != null || aliasEditor != null
         cancelDrag()
-        val hadOverlay = openFolder != null || menu != null || hasItemSelection || widgetPickerAt != null || settingsOpen || searchOpen || aliasEditor != null
         dismissOverlays()
         aliasEditor = null
         widgetPickerAt = null
         settingsOpen = false
         settingsClosingCheck = { false }
         settingsSessionId++
-        if (searchOpen) closeSearch(animated = wasVisible)
-        if (wasVisible && !hadOverlay) scope.launch { feedScroll.animateScrollTo(0) }
+        if (searchVisible) {
+            closeSearch(animated = wasVisible)
+        } else if (hadTextOverlay) {
+            keyboard?.hide()
+            focusManager?.clearFocus(force = true)
+        }
+        if (wasVisible && !hadOverlay && feedScroll.value > 0) scope.launch { feedScroll.animateScrollTo(0) }
     }
 
     fun openSettings() {

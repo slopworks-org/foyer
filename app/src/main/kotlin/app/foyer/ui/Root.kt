@@ -92,6 +92,10 @@ fun FoyerRoot(state: LauncherState) {
                     // usual 200dp exclusion limit. Overlays keep back to close themselves.
                     .then(if (state.isHomeIdle) Modifier.systemGestureExclusion() else Modifier),
             ) {
+                // Consume Back on the bare home screen as a no-op so 3-button or hardware Back
+                // never finishes MainActivity; overlays composed later take precedence.
+                BackHandler(enabled = true) {}
+
                 // Search grows out of the dock: the dock's card becomes the panel's background
                 // (see Dock), so the panel itself only brings its content.
                 Home(state = state, layout = layout)
