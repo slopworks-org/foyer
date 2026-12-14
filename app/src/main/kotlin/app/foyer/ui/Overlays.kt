@@ -64,6 +64,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -324,6 +326,7 @@ private fun MenuPopupContent(
 
         Column(
             Modifier
+                .testTag("menu-overlay")
                 // Place synchronously from this frame's measured height so card expansion never
                 // shifts the anchor edge a frame late.
                 .layout { measurable, constraints ->
@@ -858,6 +861,11 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
     val updatesScroll = rememberScrollState()
     val settingsBack = rememberPredictiveBackState()
     val updatesBack = rememberPredictiveBackState()
+    val sessionId = state.settingsSessionId
+    DisposableEffect(sessionId, settingsBack) {
+        state.settingsClosingCheck = { settingsBack.committing }
+        onDispose { if (state.settingsSessionId == sessionId) state.settingsClosingCheck = { false } }
+    }
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val installed = remember(context) { context.installedVersion() }
@@ -867,7 +875,9 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
         val hasUpdates = updates != null
         PredictiveBackHandler(enabled = (!hasUpdates || !updatesOpen || updatesBack.committing) && !settingsBack.committing) { events ->
             if (hasUpdates && updatesOpen) updatesBack.finishImmediately { updatesOpen = false }
-            settingsBack.collect(events) { state.settingsOpen = false }
+            settingsBack.collect(events) {
+                state.settingsOpen = false
+            }
         }
         if (hasUpdates) {
             PredictiveBackHandler(enabled = updatesOpen && !updatesBack.committing) { events ->

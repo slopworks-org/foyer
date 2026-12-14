@@ -333,6 +333,8 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     internal var draggingWidgetEdge by mutableStateOf<ResizeEdge?>(null)
     var widgetPickerAt by mutableStateOf<Pair<Int, Int>?>(null)
     var settingsOpen by mutableStateOf(false)
+    internal var settingsClosingCheck: () -> Boolean = { false }
+    internal val settingsClosing: Boolean get() = settingsClosingCheck()
     var settingsSessionId by mutableStateOf(0)
         private set
     var aliasEditor by mutableStateOf<AppInfo?>(null)
@@ -373,16 +375,20 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     var searchDragProgress = 0f
         private set
 
+    private var searchDragging = false
     private var searchDragOpening = false
     private var searchDragHadKeyboard = false
 
     fun beginSearchDrag(opening: Boolean) {
+        if (settingsOpen) return
+        searchDragging = true
         searchDragProgress = searchProgress.value
         searchDragOpening = opening
         searchDragHadKeyboard = searchActive
     }
 
     fun dragSearch(delta: Float) {
+        if (!searchDragging) return
         searchDragProgress = (searchDragProgress + delta).coerceIn(0f, 1f)
         val target = searchDragProgress
         scope.launch { searchProgress.snapTo(target) }
@@ -402,6 +408,8 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
      * positive downwards. A short flick or a quarter of the way is enough either way.
      */
     fun releaseSearchDrag(velocityY: Float, opening: Boolean) {
+        if (!searchDragging) return
+        searchDragging = false
         val v = -velocityY / screenHeight
         val open = if (opening) {
             velocityY < -FLICK || (velocityY < FLICK && searchDragProgress > 0.25f)
@@ -413,6 +421,8 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
 
     /** Revert an interrupted search drag to the state it started from (e.g. system gesture takeover). */
     fun cancelSearchDrag(opening: Boolean) {
+        if (!searchDragging) return
+        searchDragging = false
         if (opening) {
             closeSearch()
         } else {
@@ -433,10 +443,14 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         }
     }
 
+    private var keyboardJob: kotlinx.coroutines.Job? = null
+
     fun showKeyboard() {
         searchActive = true
-        scope.launch {
+        keyboardJob?.cancel()
+        keyboardJob = scope.launch {
             withFrameNanos { } // let the field become focusable first
+            if (!searchActive) return@launch
             try {
                 searchFocus.requestFocus()
             } catch (_: IllegalStateException) {
@@ -446,12 +460,16 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     }
 
     private fun hideKeyboard() {
+        keyboardJob?.cancel()
+        keyboardJob = null
         keyboard?.hide()
         focusManager?.clearFocus(force = true)
         searchActive = false
     }
 
     fun closeSearch(animated: Boolean = true, velocity: Float = 0f) {
+        searchDragging = false
+        searchDragProgress = 0f
         hideKeyboard()
         scope.launch {
             if (animated) {
@@ -480,9 +498,23 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         aliasEditor = null
         widgetPickerAt = null
         settingsOpen = false
+        settingsClosingCheck = { false }
         settingsSessionId++
         if (searchOpen) closeSearch(animated = wasVisible)
         if (wasVisible && !hadOverlay) scope.launch { feedScroll.animateScrollTo(0) }
+    }
+
+    fun openSettings() {
+        cancelDrag()
+        dismissOverlays()
+        aliasEditor = null
+        widgetPickerAt = null
+        if (searchOpen || searchActive || searchDragging || searchProgress.value > 0f) closeSearch(animated = false)
+        if (!settingsOpen || settingsClosing) {
+            settingsClosingCheck = { false }
+            settingsSessionId++
+            settingsOpen = true
+        }
     }
 
     // --- launching ---
@@ -654,7 +686,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
             actions = listOf(
                 MenuAction(R.string.action_widgets, MenuIcons.Widgets) { widgetPickerAt = cellX to cellY },
                 MenuAction(R.string.action_wallpaper_style, MenuIcons.Wallpaper) { actions.wallpaper() },
-                MenuAction(R.string.action_settings, MenuIcons.Settings) { settingsOpen = true },
+                MenuAction(R.string.action_settings, MenuIcons.Settings) { openSettings() },
             ),
         )
     }

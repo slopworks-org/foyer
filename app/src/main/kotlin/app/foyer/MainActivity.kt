@@ -28,6 +28,15 @@ import app.foyer.ui.FoyerRoot
 import app.foyer.ui.LauncherActions
 import app.foyer.ui.LauncherState
 
+internal fun isSettingsLaunchIntent(action: String?, hasLauncherCategory: Boolean): Boolean = when (action) {
+    Intent.ACTION_APPLICATION_PREFERENCES -> true
+    Intent.ACTION_MAIN -> hasLauncherCategory
+    else -> false
+}
+
+internal fun isSettingsLaunchIntent(intent: Intent?): Boolean =
+    intent != null && isSettingsLaunchIntent(intent.action, intent.hasCategory(Intent.CATEGORY_LAUNCHER))
+
 class MainActivity : ComponentActivity(), LauncherActions {
     private val graph: Graph get() = (application as FoyerApp).graph
     private var state: LauncherState? = null
@@ -61,7 +70,7 @@ class MainActivity : ComponentActivity(), LauncherActions {
             val s = remember {
                 LauncherState(graph, scope, this).apply {
                     isDefaultHome = DefaultHome.isDefault(this@MainActivity)
-                    settingsOpen = intent.hasCategory(Intent.CATEGORY_LAUNCHER) || !isDefaultHome
+                    settingsOpen = isSettingsLaunchIntent(intent) || !isDefaultHome
                 }
             }
             state = s
@@ -114,11 +123,8 @@ class MainActivity : ComponentActivity(), LauncherActions {
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             state?.onHomePressed(wasVisible)
             GestureNavContract.fromIntent(intent)?.let(::handleGestureContract)
-        } else if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
-            state?.let {
-                it.onHomePressed(wasVisible)
-                it.settingsOpen = true
-            }
+        } else if (isSettingsLaunchIntent(intent)) {
+            state?.openSettings()
         }
     }
 
