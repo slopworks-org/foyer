@@ -1,9 +1,11 @@
 package app.foyer.ui
 
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.LayoutDirection
 import app.foyer.MainActivity
 import app.foyer.R
 import app.foyer.data.HomeLayout
@@ -35,6 +38,7 @@ class SplitShadeUiTest {
 
     private fun withFoyer(
         initialSettings: Settings = Settings(),
+        layoutDirection: LayoutDirection = LayoutDirection.Ltr,
         block: (LauncherState, MutableList<TopPullAction>) -> Unit,
     ) {
         val activity = rule.activity
@@ -60,7 +64,9 @@ class SplitShadeUiTest {
                     val scope = rememberCoroutineScope()
                     val created = remember { LauncherState(graph, scope, actions) }
                     state = created
-                    FoyerRoot(created)
+                    CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                        FoyerRoot(created)
+                    }
                 }
             }
             rule.waitForIdle()
@@ -120,6 +126,23 @@ class SplitShadeUiTest {
         rule.runOnIdle {
             assertEquals(listOf(TopPullAction.QuickSettings, TopPullAction.Notifications), pulls)
         }
+    }
+
+    @Test fun rtlSplitShadeMirrorsQuickSettingsLeftAndNotificationsRight() = withFoyer(
+        initialSettings = Settings(splitShade = true, swapSplitShade = false),
+        layoutDirection = LayoutDirection.Rtl,
+    ) { state, pulls ->
+        swipeDownAt(0.25f)
+        swipeDownAt(0.75f)
+        rule.runOnIdle {
+            assertEquals(listOf(TopPullAction.QuickSettings, TopPullAction.Notifications), pulls)
+            state.settingsOpen = true
+        }
+        rule.waitForIdle()
+        val splitTitle = rule.activity.getString(R.string.settings_split_shade)
+        val quickSettingsLeftSubtitle = rule.activity.getString(R.string.settings_split_shade_quick_settings_left)
+        rule.onNodeWithText(splitTitle).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(quickSettingsLeftSubtitle).assertIsDisplayed()
     }
 
     @Test fun settingsTogglesShowSwapOptionUpdateSubtitleAndPersistToHomeJson() = withFoyer(
