@@ -17,6 +17,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.Modifier
@@ -320,6 +322,8 @@ fun SearchPanel(state: LauncherState, searchable: Searchable, settings: Settings
     }
 }
 
+internal fun searchEmptyHintAlpha(progress: Float): Float = ((progress - 0.3f) / 0.4f).coerceIn(0f, 1f)
+
 @Composable
 private fun SearchField(state: LauncherState, onGo: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -331,7 +335,7 @@ private fun SearchField(state: LauncherState, onGo: () -> Unit) {
             .height(SEARCH_BAR_HEIGHT)
             .clip(CircleShape)
             .background(colors.surfaceContainerHigh)
-            .padding(start = 18.dp, end = 12.dp),
+            .padding(start = 18.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(MenuIcons.Search, null, Modifier.size(24.dp), tint = colors.onSurfaceVariant)
@@ -342,7 +346,7 @@ private fun SearchField(state: LauncherState, onGo: () -> Unit) {
                     stringResource(R.string.search_apps),
                     color = colors.onSurfaceVariant,
                     fontSize = 17.sp,
-                    modifier = Modifier.graphicsLayer { alpha = ((state.searchProgress.value - 0.3f) / 0.4f).coerceIn(0f, 1f) },
+                    modifier = Modifier.graphicsLayer { alpha = searchEmptyHintAlpha(state.searchProgress.value) },
                 )
             }
             BasicTextField(
@@ -373,15 +377,33 @@ private fun SearchField(state: LauncherState, onGo: () -> Unit) {
                     },
             )
         }
+        Spacer(Modifier.width(4.dp))
         if (state.query.isNotEmpty()) {
             Box(
                 Modifier
-                    .size(32.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .pointerInput(Unit) { detectTapGestures { state.query = "" } },
                 contentAlignment = Alignment.Center,
             ) {
                 Text("✕", color = colors.onSurfaceVariant, fontSize = 16.sp)
+            }
+        } else {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .testTag("search-settings-button")
+                    .graphicsLayer { alpha = searchEmptyHintAlpha(state.searchProgress.value) }
+                    .clip(CircleShape)
+                    .clickable(enabled = state.searchOpen, role = Role.Button) { state.openSettings() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    MenuIcons.Settings,
+                    contentDescription = stringResource(R.string.action_settings),
+                    modifier = Modifier.size(22.dp),
+                    tint = colors.onSurfaceVariant,
+                )
             }
         }
     }

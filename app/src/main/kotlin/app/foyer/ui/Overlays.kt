@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -324,6 +325,7 @@ private fun MenuPopupContent(
 
         Column(
             Modifier
+                .testTag("menu-overlay")
                 // Place synchronously from this frame's measured height so card expansion never
                 // shifts the anchor edge a frame late.
                 .layout { measurable, constraints ->

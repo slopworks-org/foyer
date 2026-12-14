@@ -75,6 +75,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -92,10 +93,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -103,6 +106,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
@@ -989,7 +993,14 @@ private fun Dock(
             .padding(contentPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.height(DOCK_HANDLE).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+        Box(
+            Modifier
+                .height(DOCK_HANDLE)
+                .fillMaxWidth()
+                .testTag("dock-handle")
+                .dockHomeMenuLongPress(state) { bottomGestureInsetPx },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
             Box(
                 Modifier
                     .size(width = 32.dp, height = 4.dp)
@@ -1034,13 +1045,16 @@ private fun Dock(
             contentAlignment = Alignment.Center,
         ) {
             DockSearchBar(
-                Modifier.graphicsLayer {
-                    // The search field takes over in exactly this spot as soon as search shows.
-                    alpha = (if (state.searchProgress.value <= 0.001f) 1f else 0f) * (1f - actionProgress)
-                    val sc = 1f - 0.05f * actionProgress
-                    scaleX = sc
-                    scaleY = sc
-                },
+                Modifier
+                    .testTag("dock-search-bar")
+                    .dockHomeMenuLongPress(state) { bottomGestureInsetPx }
+                    .graphicsLayer {
+                        // The search field takes over in exactly this spot as soon as search shows.
+                        alpha = (if (state.searchProgress.value <= 0.001f) 1f else 0f) * (1f - actionProgress)
+                        val sc = 1f - 0.05f * actionProgress
+                        scaleX = sc
+                        scaleY = sc
+                    },
             )
             if (actionProgress > 0.01f && shownActions.isNotEmpty()) {
                 DockActionPills(
@@ -1076,6 +1090,84 @@ private fun displayBottomCorners(): Pair<Dp, Dp> {
         radius(RoundedCorner.POSITION_BOTTOM_LEFT),
         radius(RoundedCorner.POSITION_BOTTOM_RIGHT),
     )
+}
+
+internal fun canOpenDockHomeMenu(
+    hasDrag: Boolean,
+    hasMenu: Boolean,
+    hasItemSelection: Boolean,
+    searchOpen: Boolean,
+    searchProgress: Float,
+): Boolean = !hasDrag && !hasMenu && !hasItemSelection && !searchOpen && searchProgress <= 0.001f
+
+private fun isDockTouchInBottomSystemGestureZone(
+    state: LauncherState,
+    childCoords: LayoutCoordinates?,
+    localPosition: Offset,
+    fallbackHeight: Float,
+    bottomGestureInsetPx: Float,
+): Boolean {
+    val dock = state.dockSurfaceCoords?.takeIf { it.isAttached }
+    val child = childCoords?.takeIf { it.isAttached }
+    return if (dock != null && child != null) {
+        dock.inBottomSystemGestureZone(
+            dock.localPositionOf(child, localPosition),
+            dock.size.height.toFloat(),
+            bottomGestureInsetPx,
+        )
+    } else {
+        child.inBottomSystemGestureZone(localPosition, fallbackHeight, bottomGestureInsetPx)
+    }
+}
+
+internal fun Modifier.dockHomeMenuLongPress(
+    state: LauncherState,
+    bottomGestureInsetPx: () -> Float,
+): Modifier = composed {
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val haptics = LocalHapticFeedback.current
+    val insetPx by rememberUpdatedState(bottomGestureInsetPx)
+    fun canOpen() = canOpenDockHomeMenu(
+        hasDrag = state.drag != null,
+        hasMenu = state.menu != null,
+        hasItemSelection = state.hasItemSelection,
+        searchOpen = state.searchOpen,
+        searchProgress = state.searchProgress.value,
+    )
+    this
+        .onGloballyPositioned { coords = it }
+        .pointerInput(state) {
+            val slop = viewConfiguration.touchSlop
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = true)
+                if (isDockTouchInBottomSystemGestureZone(state, coords, down.position, size.height.toFloat(), insetPx())) {
+                    return@awaitEachGesture
+                }
+                if (!canOpen()) return@awaitEachGesture
+                // Leave down and pre-timeout moves unconsumed so Dock tap-to-search and verticalSwipe work normally.
+                val cancelled = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    while (true) {
+                        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                        if (c == null || c.changedToUpIgnoreConsumed() || c.isConsumed) return@withTimeoutOrNull true
+                        if ((c.position - down.position).getDistance() > slop) return@withTimeoutOrNull true
+                    }
+                    @Suppress("UNREACHABLE_CODE")
+                    false
+                } ?: false
+                if (cancelled || !canOpen()) return@awaitEachGesture
+                val lc = coords?.takeIf { it.isAttached } ?: return@awaitEachGesture
+                val root = lc.localToRoot(down.position)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                state.showHomeMenu(0, state.layout.rows, Rect(root.x - 1, root.y - 1, root.x + 1, root.y + 1))
+                // Consume post-long-press events including release so Dock does not open Search.
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    c.consume()
+                    if (!c.pressed) break
+                }
+            }
+        }
 }
 
 /** Looks like a field, but only opens search: the dock's own tap and pull handle it. */

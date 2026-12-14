@@ -485,6 +485,17 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         if (wasVisible && !hadOverlay) scope.launch { feedScroll.animateScrollTo(0) }
     }
 
+    fun openSettings() {
+        cancelDrag()
+        commitPendingUndo()
+        dismissOverlays()
+        aliasEditor = null
+        widgetPickerAt = null
+        if (searchOpen || searchActive || searchProgress.value > 0f) closeSearch(animated = false)
+        settingsSessionId++
+        settingsOpen = true
+    }
+
     // --- launching ---
 
     fun launch(content: Content, bounds: Rect?) {
@@ -654,7 +665,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
             actions = listOf(
                 MenuAction(R.string.action_widgets, MenuIcons.Widgets) { widgetPickerAt = cellX to cellY },
                 MenuAction(R.string.action_wallpaper_style, MenuIcons.Wallpaper) { actions.wallpaper() },
-                MenuAction(R.string.action_settings, MenuIcons.Settings) { settingsOpen = true },
+                MenuAction(R.string.action_settings, MenuIcons.Settings) { openSettings() },
             ),
         )
     }
