@@ -66,7 +66,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -863,11 +862,9 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
     val settingsBack = rememberPredictiveBackState()
     val updatesBack = rememberPredictiveBackState()
     val sessionId = state.settingsSessionId
-    SideEffect {
-        if (state.settingsSessionId == sessionId) state.settingsClosing = settingsBack.committing
-    }
-    DisposableEffect(sessionId) {
-        onDispose { if (state.settingsSessionId == sessionId) state.settingsClosing = false }
+    DisposableEffect(sessionId, settingsBack) {
+        state.settingsClosingCheck = { settingsBack.committing }
+        onDispose { if (state.settingsSessionId == sessionId) state.settingsClosingCheck = { false } }
     }
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -879,7 +876,6 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
         PredictiveBackHandler(enabled = (!hasUpdates || !updatesOpen || updatesBack.committing) && !settingsBack.committing) { events ->
             if (hasUpdates && updatesOpen) updatesBack.finishImmediately { updatesOpen = false }
             settingsBack.collect(events) {
-                state.settingsClosing = false
                 state.settingsOpen = false
             }
         }

@@ -373,14 +373,26 @@ class FullHomeSettingsUiTest {
         rule.runOnIdle {
             state.openSettings()
             initialSession = state.settingsSessionId
-            state.settingsClosing = true
-            state.openSettings()
         }
         rule.waitForIdle()
-        rule.runOnIdle {
-            assertTrue(state.settingsOpen)
+
+        // Pause the Compose clock so we can invoke openSettings() mid-exit after predictive back commits.
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.mainClock.advanceTimeBy(50)
+            rule.waitForIdle()
+            assertTrue("Expected settings session to be closing after back commit", state.settingsClosing)
+
+            rule.runOnUiThread { state.openSettings() }
+            rule.mainClock.advanceTimeBy(450)
+            rule.waitForIdle()
+
+            assertTrue("Expected Settings to stay open after replacing the closing session", state.settingsOpen)
             assertFalse(state.settingsClosing)
             assertEquals(initialSession + 1, state.settingsSessionId)
+        } finally {
+            rule.mainClock.autoAdvance = true
         }
     }
 }

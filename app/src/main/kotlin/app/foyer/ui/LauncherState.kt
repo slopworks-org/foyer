@@ -333,7 +333,8 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     internal var draggingWidgetEdge by mutableStateOf<ResizeEdge?>(null)
     var widgetPickerAt by mutableStateOf<Pair<Int, Int>?>(null)
     var settingsOpen by mutableStateOf(false)
-    internal var settingsClosing = false
+    internal var settingsClosingCheck: () -> Boolean = { false }
+    internal val settingsClosing: Boolean get() = settingsClosingCheck()
     var settingsSessionId by mutableStateOf(0)
         private set
     var aliasEditor by mutableStateOf<AppInfo?>(null)
@@ -442,10 +443,14 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         }
     }
 
+    private var keyboardJob: kotlinx.coroutines.Job? = null
+
     fun showKeyboard() {
         searchActive = true
-        scope.launch {
+        keyboardJob?.cancel()
+        keyboardJob = scope.launch {
             withFrameNanos { } // let the field become focusable first
+            if (!searchActive) return@launch
             try {
                 searchFocus.requestFocus()
             } catch (_: IllegalStateException) {
@@ -455,6 +460,8 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     }
 
     private fun hideKeyboard() {
+        keyboardJob?.cancel()
+        keyboardJob = null
         keyboard?.hide()
         focusManager?.clearFocus(force = true)
         searchActive = false
@@ -491,7 +498,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         aliasEditor = null
         widgetPickerAt = null
         settingsOpen = false
-        settingsClosing = false
+        settingsClosingCheck = { false }
         settingsSessionId++
         if (searchOpen) closeSearch(animated = wasVisible)
         if (wasVisible && !hadOverlay) scope.launch { feedScroll.animateScrollTo(0) }
@@ -504,7 +511,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         widgetPickerAt = null
         if (searchOpen || searchActive || searchDragging || searchProgress.value > 0f) closeSearch(animated = false)
         if (!settingsOpen || settingsClosing) {
-            settingsClosing = false
+            settingsClosingCheck = { false }
             settingsSessionId++
             settingsOpen = true
         }

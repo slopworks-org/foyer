@@ -129,11 +129,18 @@ fun FoyerRoot(state: LauncherState) {
                 )
                 // Predictive back: the panel slides away with the gesture, showing home underneath.
                 PredictiveBackHandler(enabled = state.searchOpen && state.menu == null) { events ->
+                    var interrupted = false
                     try {
-                        events.collect { e -> state.searchProgress.snapTo(1f - 0.4f * e.progress) }
-                        state.closeSearch()
+                        events.collect { e ->
+                            if (state.settingsOpen || !state.searchOpen) {
+                                interrupted = true
+                            } else if (!interrupted) {
+                                state.searchProgress.snapTo(1f - 0.4f * e.progress)
+                            }
+                        }
+                        if (!interrupted && !state.settingsOpen) state.closeSearch()
                     } catch (c: CancellationException) {
-                        if (!state.settingsOpen) {
+                        if (!interrupted && !state.settingsOpen) {
                             scope.launch { state.searchProgress.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)) }
                         }
                         throw c
