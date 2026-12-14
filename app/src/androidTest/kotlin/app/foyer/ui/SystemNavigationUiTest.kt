@@ -278,7 +278,39 @@ class SystemNavigationUiTest {
         }
     }
 
-    @Test fun realMainActivityBackOnIdleHomeDoesNotFinish() {
+    @Test fun standaloneNonDefaultLaunchAllowsBackExitAfterDismissingOverlays() {
+        withContent { state ->
+            rule.runOnIdle {
+                state.isDefaultHome = false
+                state.openSettings()
+            }
+            rule.waitUntil(5_000) { state.settingsOpen }
+            rule.runOnIdle {
+                assertTrue(rule.activity.onBackPressedDispatcher.hasEnabledCallbacks())
+                rule.activity.onBackPressedDispatcher.onBackPressed()
+            }
+            rule.waitUntil(5_000) { !state.settingsOpen }
+
+            // On the bare feed of a standalone non-default launch, Back is not swallowed so
+            // visitors can return to their previous launcher or screen.
+            rule.runOnIdle {
+                assertTrue(state.isHomeIdle)
+                assertFalse(rule.activity.onBackPressedDispatcher.hasEnabledCallbacks())
+            }
+
+            // Once Foyer becomes the default home app, the root Back handler activates again.
+            rule.runOnIdle { state.isDefaultHome = true }
+            rule.waitForIdle()
+            rule.runOnIdle {
+                assertTrue(rule.activity.onBackPressedDispatcher.hasEnabledCallbacks())
+                rule.activity.onBackPressedDispatcher.onBackPressed()
+            }
+            assertFalse(rule.activity.isFinishing)
+            assertFalse(rule.activity.isDestroyed)
+        }
+    }
+
+    @Test fun realMainActivityMatchesDefaultHomeBackBehavior() {
         rule.waitForIdle()
         val settingsTitle = rule.activity.getString(R.string.settings_themed_icons)
         // If Settings opened because the test APK is not default HOME, dismiss Settings with Back first.
@@ -288,10 +320,9 @@ class SystemNavigationUiTest {
                 rule.onAllNodesWithText(settingsTitle).fetchSemanticsNodes().isEmpty()
             }
         }
-        // Now on bare home screen: another Back must be a strict no-op.
-        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
-        assertFalse(rule.activity.isFinishing)
-        assertFalse(rule.activity.isDestroyed)
+        val isDefaultHome = app.foyer.system.DefaultHome.isDefault(rule.activity)
+        rule.runOnIdle {
+            assertEquals(isDefaultHome, rule.activity.onBackPressedDispatcher.hasEnabledCallbacks())
+        }
     }
 }
