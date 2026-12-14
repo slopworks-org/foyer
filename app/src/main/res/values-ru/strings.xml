@@ -41,6 +41,9 @@
     <string name="settings_default_home_action">Сделать по умолчанию</string>
 
     <string name="widget_unavailable">Виджет недоступен</string>
+    <string name="widgets_permission_title">Разрешить доступ к списку приложений</string>
+    <string name="widgets_permission_body">Система ограничивает поиск виджетов, пока не выдано это разрешение.</string>
+    <string name="widgets_permission_action">Разрешить</string>
     <string name="pinned_to_home">«%1$s» на главном экране</string>
     <string name="cannot_open_app">Не удалось открыть «%1$s»</string>
     <string name="shortcut_unavailable">Ярлык недоступен</string>

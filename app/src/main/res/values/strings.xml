@@ -44,6 +44,9 @@
     <string name="settings_version" translatable="false">%1$s %2$s</string>
 
     <string name="widget_unavailable">Widget unavailable</string>
+    <string name="widgets_permission_title">Allow access to installed apps</string>
+    <string name="widgets_permission_body">Your system restricts widget discovery until this permission is granted.</string>
+    <string name="widgets_permission_action">Allow access</string>
     <string name="pinned_to_home">“%1$s” added to home</string>
     <string name="cannot_open_app">Can’t open “%1$s”</string>
     <string name="shortcut_unavailable">Shortcut unavailable</string>
