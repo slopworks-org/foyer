@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.foyer.MainActivity
+import app.foyer.ui.WidgetDismissOverlay
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -198,5 +202,106 @@ class FoyerWidgetHostViewTest {
 
         assertEquals(1, mounted.dragStarts())
         assertTrue("Expected feed to scroll, value=${mounted.scroll.value}", mounted.scroll.value > 0)
+    }
+
+    private class DismissMounted(
+        val scroll: ScrollState,
+        val isBlocked: () -> Boolean,
+        val dismissCount: () -> Int,
+        val childClicks: () -> Int,
+    )
+
+    private fun mountWithDismissOverlay(setupChild: (FoyerWidgetHostView, () -> Unit) -> Unit): DismissMounted {
+        val scroll = ScrollState(0)
+        var blocked by mutableStateOf(true)
+        var dismissCount = 0
+        var childClicks = 0
+
+        rule.activity.setContent {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll),
+            ) {
+                Box(Modifier.fillMaxWidth().height(260.dp).testTag("widget")) {
+                    AndroidView(
+                        factory = { ctx ->
+                            FoyerWidgetHostView(ctx).apply {
+                                setupChild(this) { childClicks++ }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (blocked) {
+                        WidgetDismissOverlay(
+                            onDismiss = {
+                                dismissCount++
+                                blocked = false
+                            },
+                            modifier = Modifier.testTag("dismiss-overlay"),
+                        )
+                    }
+                }
+                Spacer(Modifier.fillMaxWidth().height(1600.dp))
+            }
+        }
+        rule.waitForIdle()
+        return DismissMounted(
+            scroll = scroll,
+            isBlocked = { blocked },
+            dismissCount = { dismissCount },
+            childClicks = { childClicks },
+        )
+    }
+
+    @Test fun dismissOverlayInterceptsClickableWidgetAndPassesThroughAfterDismiss() {
+        val mounted = mountWithDismissOverlay { host, onChildClick ->
+            val child = View(host.context).apply {
+                isClickable = true
+                setOnClickListener { onChildClick() }
+            }
+            host.addView(child, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+
+        val widget = rule.onNodeWithTag("widget")
+        widget.performTouchInput { click(center) }
+        rule.waitForIdle()
+        assertEquals(1, mounted.dismissCount())
+        assertFalse(mounted.isBlocked())
+        assertEquals(0, mounted.childClicks())
+
+        widget.performTouchInput { click(center) }
+        rule.waitForIdle()
+        assertEquals(1, mounted.dismissCount())
+        assertEquals(1, mounted.childClicks())
+    }
+
+    @Test fun dismissOverlayAllowsParentScrollOverScrollableWidgetWithoutDismissing() {
+        val mounted = mountWithDismissOverlay { host, onChildClick ->
+            val scrollableChild = object : View(host.context) {
+                init {
+                    isClickable = true
+                    setOnClickListener { onChildClick() }
+                }
+
+                override fun onTouchEvent(event: MotionEvent): Boolean {
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    return true
+                }
+            }
+            host.addView(scrollableChild, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+
+        rule.onNodeWithTag("widget").performTouchInput {
+            swipeUp(startY = height * 0.8f, endY = height * 0.1f, durationMillis = 120)
+        }
+        rule.waitForIdle()
+
+        assertTrue("Expected feed to scroll, value=${mounted.scroll.value}", mounted.scroll.value > 0)
+        assertTrue(mounted.isBlocked())
+        assertEquals(0, mounted.dismissCount())
+        assertEquals(0, mounted.childClicks())
     }
 }

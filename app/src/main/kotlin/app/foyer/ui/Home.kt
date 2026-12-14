@@ -710,10 +710,30 @@ fun ShortcutIcon(state: LauncherState, shortcut: app.foyer.data.ShortcutEntry?, 
     }
 }
 
+internal fun shouldInterceptWidgetTap(
+    hasItemSelection: Boolean,
+    hasMenu: Boolean,
+    selectedWidgetId: Long?,
+    itemId: Long,
+): Boolean = (hasItemSelection || hasMenu) && selectedWidgetId != itemId
+
+@Composable
+internal fun WidgetDismissOverlay(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    Box(
+        modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { currentOnDismiss() })
+            },
+    )
+}
+
 @Composable
 private fun WidgetTile(state: LauncherState, item: HomeItem, content: WidgetContent, modifier: Modifier) {
     val graph = state.graph
     val info = remember(content.widgetId) { graph.widgetManager.getAppWidgetInfo(content.widgetId) }
+    val dismissOnTap = shouldInterceptWidgetTap(state.hasItemSelection, state.menu != null, state.selectedWidget, item.id)
     DisposableEffect(item.id) { onDispose { state.widgetBounds.remove(item.id) } }
     BoxWithConstraints(
         modifier
@@ -743,46 +763,52 @@ private fun WidgetTile(state: LauncherState, item: HomeItem, content: WidgetCont
             ) {
                 Text(stringResource(R.string.widget_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
-            return@BoxWithConstraints
+        } else {
+            var view by remember { mutableStateOf<FoyerWidgetHostView?>(null) }
+            val w = maxWidth.value
+            val h = maxHeight.value
+            LaunchedEffect(view, w, h) {
+                view?.reportSize(w, h)
+            }
+            val itemNow = rememberUpdatedItem(item)
+            // A scroll that started on the widget is a scroll, never a long press.
+            LaunchedEffect(view, state.feedScroll.isScrollInProgress, dismissOnTap) {
+                if (state.feedScroll.isScrollInProgress || dismissOnTap) view?.cancelLongPress()
+            }
+            val hostView = LocalView.current
+            fun toRoot(x: Float, y: Float): Offset {
+                val loc = IntArray(2).also { hostView.getLocationOnScreen(it) }
+                return Offset(x - loc[0], y - loc[1])
+            }
+            AndroidView(
+                factory = { ctx ->
+                    (graph.widgetHost.createView(ctx, content.widgetId, info) as FoyerWidgetHostView).also { view = it }
+                },
+                update = { v ->
+                    v.allowLongPress = { state.drag == null && state.draggingWidgetEdge == null && !state.hasItemSelection && state.menu == null }
+                    v.onLongPress = {
+                        val i = itemNow()
+                        state.selectedWidget = i.id
+                        state.showItemMenu(i, widgetGridBounds(state, i))
+                    }
+                    // Keep holding and move: the widget follows the finger, like Pixel Launcher.
+                    v.onDragStart = { x, y ->
+                        val i = itemNow()
+                        val p = toRoot(x, y)
+                        state.startDrag(DragSession(DragSource.Placed(i), null, widgetTopLeft(state, i) - p, p))
+                    }
+                    v.onDragMove = { x, y -> state.moveDrag(toRoot(x, y)) }
+                    v.onDragEnd = { completed -> if (completed) state.endDrag() else state.cancelDrag() }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
-        var view by remember { mutableStateOf<FoyerWidgetHostView?>(null) }
-        val w = maxWidth.value
-        val h = maxHeight.value
-        LaunchedEffect(view, w, h) {
-            view?.reportSize(w, h)
+        if (dismissOnTap) {
+            WidgetDismissOverlay(
+                onDismiss = state::dismissOverlays,
+                modifier = Modifier.testTag("widget-dismiss-${item.id}"),
+            )
         }
-        val itemNow = rememberUpdatedItem(item)
-        // A scroll that started on the widget is a scroll, never a long press.
-        LaunchedEffect(view, state.feedScroll.isScrollInProgress) {
-            if (state.feedScroll.isScrollInProgress) view?.cancelLongPress()
-        }
-        val hostView = LocalView.current
-        fun toRoot(x: Float, y: Float): Offset {
-            val loc = IntArray(2).also { hostView.getLocationOnScreen(it) }
-            return Offset(x - loc[0], y - loc[1])
-        }
-        AndroidView(
-            factory = { ctx ->
-                (graph.widgetHost.createView(ctx, content.widgetId, info) as FoyerWidgetHostView).also { view = it }
-            },
-            update = { v ->
-                v.allowLongPress = { state.drag == null && state.draggingWidgetEdge == null }
-                v.onLongPress = {
-                    val i = itemNow()
-                    state.selectedWidget = i.id
-                    state.showItemMenu(i, widgetGridBounds(state, i))
-                }
-                // Keep holding and move: the widget follows the finger, like Pixel Launcher.
-                v.onDragStart = { x, y ->
-                    val i = itemNow()
-                    val p = toRoot(x, y)
-                    state.startDrag(DragSession(DragSource.Placed(i), null, widgetTopLeft(state, i) - p, p))
-                }
-                v.onDragMove = { x, y -> state.moveDrag(toRoot(x, y)) }
-                v.onDragEnd = { completed -> if (completed) state.endDrag() else state.cancelDrag() }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
     }
 }
 
@@ -983,7 +1009,8 @@ private fun Dock(
                     down.consume()
                     val up = waitForUpOrCancellation() ?: return@awaitEachGesture
                     up.consume()
-                    state.openSearch()
+                    if (state.hasItemSelection || state.menu != null) state.dismissOverlays()
+                    else state.openSearch()
                 }
             }
             .padding(contentPadding),
