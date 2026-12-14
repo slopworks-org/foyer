@@ -14,7 +14,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.lifecycle.Lifecycle
 import app.foyer.data.AppInfo
 import app.foyer.data.Edits
 import app.foyer.data.WidgetContent
@@ -37,10 +36,32 @@ internal fun isSettingsLaunchIntent(action: String?, hasLauncherCategory: Boolea
 internal fun isSettingsLaunchIntent(intent: Intent?): Boolean =
     intent != null && isSettingsLaunchIntent(intent.action, intent.hasCategory(Intent.CATEGORY_LAUNCHER))
 
+/**
+ * Tracks whether [MainActivity] stayed visible since its last resume.
+ * Android pauses an already-visible `singleTask` activity before delivering `onNewIntent`, so
+ * checking `Lifecycle.State.RESUMED` inside `onNewIntent` misses Home presses while already home;
+ * conversely, `onStart` may run before `onNewIntent` when returning from another app.
+ */
+internal class HomeVisibilityTracker {
+    var wasResumedSinceStop: Boolean = false
+        private set
+
+    fun onResume() {
+        wasResumedSinceStop = true
+    }
+
+    fun onStop() {
+        wasResumedSinceStop = false
+    }
+
+    fun isAlreadyHome(hasWindowFocus: Boolean): Boolean = wasResumedSinceStop && hasWindowFocus
+}
+
 class MainActivity : ComponentActivity(), LauncherActions {
     private val graph: Graph get() = (application as FoyerApp).graph
     private var state: LauncherState? = null
     private lateinit var gestureReturn: GestureReturnHost
+    private val visibilityTracker = HomeVisibilityTracker()
 
     /** Widget being added while the system asks for bind permission or the widget configures itself. */
     private var pending: PendingWidget? = null
@@ -88,18 +109,20 @@ class MainActivity : ComponentActivity(), LauncherActions {
 
     override fun onResume() {
         super.onResume()
+        visibilityTracker.onResume()
         state?.isDefaultHome = DefaultHome.isDefault(this)
         graph.cleanupFolderProfiles()
     }
 
     override fun onStop() {
         super.onStop()
+        visibilityTracker.onStop()
         gestureReturn.cancel()
         graph.widgetHost.stopListening()
         // Coming back home should show home, not a stale search.
         state?.let {
             it.dismissOverlays()
-            if (it.searchOpen) it.closeSearch(animated = false)
+            if (it.hasSearchUi) it.closeSearch(animated = false)
         }
     }
 
@@ -116,8 +139,7 @@ class MainActivity : ComponentActivity(), LauncherActions {
     }
 
     override fun onNewIntent(intent: Intent) {
-        // Lifecycle is still RESUMED here if Home was pressed while we were already on screen.
-        val wasVisible = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        val wasVisible = visibilityTracker.isAlreadyHome(hasWindowFocus())
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {

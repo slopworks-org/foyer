@@ -110,6 +110,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -811,6 +812,16 @@ private fun DrawableImage(d: Drawable, sizeDp: Int) {
 fun AliasDialog(state: LauncherState) {
     val app = state.aliasEditor ?: return
     val close = { state.aliasEditor = null }
+    val hostKeyboard = LocalSoftwareKeyboardController.current
+    val hostFocus = LocalFocusManager.current
+    DisposableEffect(app) {
+        onDispose {
+            if (!state.searchActive) {
+                hostFocus.clearFocus(force = true)
+                hostKeyboard?.hide()
+            }
+        }
+    }
     var text by remember(app) {
         val initial = state.aliasesOf(app).joinToString(", ")
         mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))

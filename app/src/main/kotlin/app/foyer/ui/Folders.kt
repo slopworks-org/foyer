@@ -324,7 +324,7 @@ fun FolderOverlay(state: LauncherState, layout: HomeLayout) {
     val folder = layout.items.find { it.id == id }?.content as? FolderContent ?: return
     if (folder.large) return
     val close = { state.focusManager?.clearFocus(); state.keyboard?.hide(); state.openFolder = null }
-    BackHandler { state.cancelDrag(); close() }
+    BackHandler(enabled = state.openFolder == id && state.menu == null) { state.cancelDrag(); close() }
     val drag = state.drag
     FolderPanelContent(
         FolderPanelUi(id, folder, state.iconSize, expansion.value, state.folderSurfaceBounds[id],
