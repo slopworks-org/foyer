@@ -133,7 +133,9 @@ fun FoyerRoot(state: LauncherState) {
                         events.collect { e -> state.searchProgress.snapTo(1f - 0.4f * e.progress) }
                         state.closeSearch()
                     } catch (c: CancellationException) {
-                        scope.launch { state.searchProgress.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)) }
+                        if (!state.settingsOpen) {
+                            scope.launch { state.searchProgress.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)) }
+                        }
                         throw c
                     }
                 }

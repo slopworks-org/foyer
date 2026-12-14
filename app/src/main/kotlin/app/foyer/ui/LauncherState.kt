@@ -333,6 +333,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     internal var draggingWidgetEdge by mutableStateOf<ResizeEdge?>(null)
     var widgetPickerAt by mutableStateOf<Pair<Int, Int>?>(null)
     var settingsOpen by mutableStateOf(false)
+    internal var settingsClosing = false
     var settingsSessionId by mutableStateOf(0)
         private set
     var aliasEditor by mutableStateOf<AppInfo?>(null)
@@ -490,6 +491,7 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         aliasEditor = null
         widgetPickerAt = null
         settingsOpen = false
+        settingsClosing = false
         settingsSessionId++
         if (searchOpen) closeSearch(animated = wasVisible)
         if (wasVisible && !hadOverlay) scope.launch { feedScroll.animateScrollTo(0) }
@@ -501,7 +503,8 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
         aliasEditor = null
         widgetPickerAt = null
         if (searchOpen || searchActive || searchDragging || searchProgress.value > 0f) closeSearch(animated = false)
-        if (!settingsOpen) {
+        if (!settingsOpen || settingsClosing) {
+            settingsClosing = false
             settingsSessionId++
             settingsOpen = true
         }

@@ -367,4 +367,20 @@ class FullHomeSettingsUiTest {
             assertEquals(initialSession, state.settingsSessionId)
         }
     }
+
+    @Test fun openSettingsReplacesClosingSettingsSession() = withFullHome { state, _ ->
+        var initialSession = 0
+        rule.runOnIdle {
+            state.openSettings()
+            initialSession = state.settingsSessionId
+            state.settingsClosing = true
+            state.openSettings()
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertTrue(state.settingsOpen)
+            assertFalse(state.settingsClosing)
+            assertEquals(initialSession + 1, state.settingsSessionId)
+        }
+    }
 }
