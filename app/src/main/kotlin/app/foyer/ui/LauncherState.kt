@@ -373,16 +373,20 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     var searchDragProgress = 0f
         private set
 
+    private var searchDragging = false
     private var searchDragOpening = false
     private var searchDragHadKeyboard = false
 
     fun beginSearchDrag(opening: Boolean) {
+        if (settingsOpen) return
+        searchDragging = true
         searchDragProgress = searchProgress.value
         searchDragOpening = opening
         searchDragHadKeyboard = searchActive
     }
 
     fun dragSearch(delta: Float) {
+        if (!searchDragging) return
         searchDragProgress = (searchDragProgress + delta).coerceIn(0f, 1f)
         val target = searchDragProgress
         scope.launch { searchProgress.snapTo(target) }
@@ -402,6 +406,8 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
      * positive downwards. A short flick or a quarter of the way is enough either way.
      */
     fun releaseSearchDrag(velocityY: Float, opening: Boolean) {
+        if (!searchDragging) return
+        searchDragging = false
         val v = -velocityY / screenHeight
         val open = if (opening) {
             velocityY < -FLICK || (velocityY < FLICK && searchDragProgress > 0.25f)
@@ -413,6 +419,8 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
 
     /** Revert an interrupted search drag to the state it started from (e.g. system gesture takeover). */
     fun cancelSearchDrag(opening: Boolean) {
+        if (!searchDragging) return
+        searchDragging = false
         if (opening) {
             closeSearch()
         } else {
@@ -452,6 +460,8 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
     }
 
     fun closeSearch(animated: Boolean = true, velocity: Float = 0f) {
+        searchDragging = false
+        searchDragProgress = 0f
         hideKeyboard()
         scope.launch {
             if (animated) {
@@ -487,13 +497,14 @@ class LauncherState(val graph: Graph, private val scope: CoroutineScope, val act
 
     fun openSettings() {
         cancelDrag()
-        commitPendingUndo()
         dismissOverlays()
         aliasEditor = null
         widgetPickerAt = null
-        if (searchOpen || searchActive || searchProgress.value > 0f) closeSearch(animated = false)
-        settingsSessionId++
-        settingsOpen = true
+        if (searchOpen || searchActive || searchDragging || searchProgress.value > 0f) closeSearch(animated = false)
+        if (!settingsOpen) {
+            settingsSessionId++
+            settingsOpen = true
+        }
     }
 
     // --- launching ---

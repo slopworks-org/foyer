@@ -330,4 +330,41 @@ class FullHomeSettingsUiTest {
             rule.runOnUiThread { rule.activity.intent = previousIntent }
         }
     }
+
+    @Test fun openingSettingsDuringSearchPullKeepsSearchClosedAfterReleaseOrCancel() = withFullHome { state, _ ->
+        rule.runOnIdle { state.openSearch() }
+        rule.waitUntil(5_000) { state.searchOpen && state.searchProgress.value > 0.99f }
+
+        rule.runOnIdle {
+            state.beginSearchDrag(opening = false)
+            state.dragSearch(-0.1f)
+            assertTrue(state.searchOpen)
+            state.openSettings()
+            // Subsequent deltas, release, or cancel from the interrupted pull must be ignored.
+            state.dragSearch(-0.05f)
+            state.releaseSearchDrag(0f, opening = false)
+            state.cancelSearchDrag(opening = false)
+        }
+        rule.waitUntil(5_000) { state.settingsOpen && !state.searchOpen && state.searchProgress.value <= 0.001f }
+        rule.runOnIdle {
+            assertTrue(state.settingsOpen)
+            assertFalse(state.searchOpen)
+            assertFalse(state.searchActive)
+            assertEquals(0f, state.searchProgress.value, 0.001f)
+        }
+    }
+
+    @Test fun repeatedOpenSettingsPreservesActiveSettingsSession() = withFullHome { state, _ ->
+        var initialSession = 0
+        rule.runOnIdle {
+            state.openSettings()
+            initialSession = state.settingsSessionId
+            state.openSettings()
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertTrue(state.settingsOpen)
+            assertEquals(initialSession, state.settingsSessionId)
+        }
+    }
 }
