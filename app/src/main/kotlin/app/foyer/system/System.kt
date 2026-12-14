@@ -87,15 +87,89 @@ object Launch {
 }
 
 object StatusBar {
-    /** There is no public API for this; every third-party launcher uses the same hidden method. */
+    private const val STATUS_BAR_MANAGER = "android.app.StatusBarManager"
+    private const val METHOD_EXPAND_NOTIFICATIONS = "expandNotificationsPanel"
+    private const val METHOD_EXPAND_SETTINGS = "expandSettingsPanel"
+
     @SuppressLint("WrongConstant")
+    private fun resolveStatusBar(context: Context, action: String): Pair<Any, Class<*>>? =
+        resolveStatusBar(
+            getService = { context.getSystemService("statusbar") },
+            loadClass = { Class.forName(STATUS_BAR_MANAGER) },
+            onError = { e ->
+                if (e == null) Log.w("Foyer", "Cannot $action: statusbar service unavailable")
+                else Log.w("Foyer", "Cannot $action", e)
+            },
+        )
+
+    internal fun resolveStatusBar(
+        getService: () -> Any?,
+        loadClass: () -> Class<*>,
+        onError: (Throwable?) -> Unit = {},
+    ): Pair<Any, Class<*>>? = try {
+        val service = getService()
+        if (service == null) {
+            onError(null)
+            null
+        } else {
+            service to loadClass()
+        }
+    } catch (e: Throwable) {
+        onError(e)
+        null
+    }
+
+    /** There is no public API for this; every third-party launcher uses the same hidden method. */
     fun expandNotifications(context: Context) {
-        try {
-            val sbm = context.getSystemService("statusbar")
-            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sbm)
-        } catch (e: Exception) {
+        val (sbm, clazz) = resolveStatusBar(context, "expand notifications") ?: return
+        invokeMethod(sbm, clazz, METHOD_EXPAND_NOTIFICATIONS) { e ->
             Log.w("Foyer", "Cannot expand notifications", e)
         }
+    }
+
+    /**
+     * Expands Quick Settings directly via the hidden 0-arg `expandSettingsPanel()` method
+     * (never the 1-arg overload, which is restricted above Android 11). Falls back to the
+     * notification shade on restrictive builds so the pull-down gesture never silently fails.
+     */
+    fun expandQuickSettings(context: Context) {
+        val (sbm, clazz) = resolveStatusBar(context, "expand quick settings") ?: return
+        expandQuickSettings(
+            invoke = { methodName ->
+                invokeMethod(sbm, clazz, methodName) { e ->
+                    Log.w("Foyer", "Cannot invoke $methodName", e)
+                }
+            },
+            onFallback = {
+                Log.w("Foyer", "Falling back to $METHOD_EXPAND_NOTIFICATIONS after $METHOD_EXPAND_SETTINGS failure")
+            },
+        )
+    }
+
+    internal fun invokeMethod(
+        service: Any?,
+        clazz: Class<*>,
+        methodName: String,
+        onError: (Exception) -> Unit = {},
+    ): Boolean = try {
+        if (service == null) {
+            false
+        } else {
+            clazz.getMethod(methodName).invoke(service)
+            true
+        }
+    } catch (e: Exception) {
+        onError(e)
+        false
+    }
+
+    internal fun expandQuickSettings(
+        invoke: (String) -> Boolean,
+        onFallback: () -> Unit = {},
+    ): Boolean {
+        if (invoke(METHOD_EXPAND_SETTINGS)) return true
+        onFallback()
+        return invoke(METHOD_EXPAND_NOTIFICATIONS)
     }
 }
 

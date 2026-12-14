@@ -12,7 +12,7 @@
 
 - **`QUERY_ALL_PACKAGES`** — Used strictly on-device to list installed launchable apps, app shortcuts, and home-screen widget providers, and to power local app and widget search.
 - **`REQUEST_DELETE_PACKAGES`** — Used only when you choose **Uninstall** from an item's long-press menu to launch Android's system uninstall dialog.
-- **`EXPAND_STATUS_BAR`** — Used only when you pull down on the home feed to expand the system notification shade.
+- **`EXPAND_STATUS_BAR`** — Used only when you pull down on the home feed to expand the system notification shade or Quick Settings / Control Center.
 
 ## Distribution differences (Google Play vs. GitHub)
 

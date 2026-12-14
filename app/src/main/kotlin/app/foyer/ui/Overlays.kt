@@ -91,8 +91,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -1012,6 +1014,30 @@ private fun SettingsSession(state: LauncherState, settings: Settings) {
                                     settings.enterWebSearch == true,
                                 ) {
                                     edit { s -> s.copy(enterWebSearch = it) }
+                                }
+                                val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                                val quickSettingsOnLeft = isQuickSettingsOnLeft(
+                                    swapSides = settings.splitShade && settings.swapSplitShade,
+                                    isRtl = isRtl,
+                                )
+                                SettingSwitch(
+                                    stringResource(R.string.settings_split_shade),
+                                    stringResource(
+                                        if (quickSettingsOnLeft) R.string.settings_split_shade_quick_settings_left
+                                        else R.string.settings_split_shade_notifications_left,
+                                    ),
+                                    settings.splitShade,
+                                ) {
+                                    edit { s -> s.copy(splitShade = it) }
+                                }
+                                if (settings.splitShade) {
+                                    SettingSwitch(
+                                        stringResource(R.string.settings_split_shade_swap),
+                                        null,
+                                        settings.swapSplitShade,
+                                    ) {
+                                        edit { s -> s.copy(swapSplitShade = it) }
+                                    }
                                 }
                                 if (updates != null) {
                                     updates.PreferenceRow(settings.updateChecks == true) {

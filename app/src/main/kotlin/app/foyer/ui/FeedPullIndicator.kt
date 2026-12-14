@@ -92,7 +92,42 @@ internal class FeedPullFeedback(private val onArmed: () -> Unit = {}) {
 
 internal enum class PullEdge(val sign: Int) { Top(1), Bottom(-1) }
 
-internal data class PullRelease(val edge: PullEdge, val armed: Boolean) {
+internal enum class TopPullAction { Notifications, QuickSettings }
+
+internal fun isQuickSettingsOnLeft(swapSides: Boolean, isRtl: Boolean): Boolean = isRtl xor swapSides
+
+internal fun resolveTopPullAction(
+    xFraction: Float,
+    splitShade: Boolean,
+    swapSides: Boolean,
+    isRtl: Boolean,
+): TopPullAction {
+    if (!splitShade) return TopPullAction.Notifications
+    val fraction = (if (xFraction.isNaN()) 0.5f else xFraction).coerceIn(0f, 1f)
+    val onLeft = fraction < 0.5f
+    return if (onLeft == isQuickSettingsOnLeft(swapSides, isRtl)) {
+        TopPullAction.QuickSettings
+    } else {
+        TopPullAction.Notifications
+    }
+}
+
+internal fun topPullIndicatorFraction(
+    splitShade: Boolean,
+    action: TopPullAction,
+    swapSides: Boolean,
+    isRtl: Boolean,
+): Float {
+    if (!splitShade) return 0.5f
+    val onLeft = (action == TopPullAction.QuickSettings) == isQuickSettingsOnLeft(swapSides, isRtl)
+    return if (onLeft) 0.25f else 0.75f
+}
+
+internal data class PullRelease(
+    val edge: PullEdge,
+    val armed: Boolean,
+    val topAction: TopPullAction = TopPullAction.Notifications,
+) {
     fun accepts(velocityY: Float) = armed && edge.sign * velocityY > -500f
 }
 
@@ -101,15 +136,27 @@ internal class FeedPullGesture(val threshold: Float, private val tolerance: Floa
     val search = FeedPullFeedback(onArmed)
     var distance = 0f
         private set
+    var shadeAction by mutableStateOf(TopPullAction.Notifications)
+        private set
+    var shadeFraction by mutableFloatStateOf(0.5f)
+        private set
     private var owner: PullEdge? = null
     private var touching = false
     private var allowSearch = false
+    private var pendingTopAction = TopPullAction.Notifications
+    private var pendingTopFraction = 0.5f
 
-    fun begin(searchEnabled: Boolean) {
+    fun begin(
+        searchEnabled: Boolean,
+        topAction: TopPullAction = TopPullAction.Notifications,
+        topIndicatorFraction: Float = 0.5f,
+    ) {
         owner = null
         distance = 0f
         touching = true
         allowSearch = searchEnabled
+        pendingTopAction = topAction
+        pendingTopFraction = topIndicatorFraction
     }
 
     private fun feedback(edge: PullEdge) = if (edge == PullEdge.Top) shade else search
@@ -132,14 +179,26 @@ internal class FeedPullGesture(val threshold: Float, private val tolerance: Floa
         if (edge == PullEdge.Bottom && !(allowSearch && searchEnabled)) return 0f
         // Keep ownership even at zero: a short feed can expose both edges in one motion.
         if (owner != null && owner != edge) return 0f
-        if (owner == null) feedback(edge).begin()
+        if (owner == null) {
+            // Latch the top side only once a downward pull actually claims the top edge, so
+            // tapping or scrolling elsewhere never jumps a fading pill horizontally.
+            if (edge == PullEdge.Top) {
+                shadeAction = pendingTopAction
+                shadeFraction = pendingTopFraction
+            }
+            feedback(edge).begin()
+        }
         owner = edge
         return move(edge, delta)
     }
 
     fun end(cancelled: Boolean = false): PullRelease? {
         val release = owner?.takeIf { distance != 0f }?.let {
-            PullRelease(it, !cancelled && feedback(it).armed && !feedback(it).cancelled)
+            PullRelease(
+                it,
+                !cancelled && feedback(it).armed && !feedback(it).cancelled,
+                topAction = if (it == PullEdge.Top) shadeAction else TopPullAction.Notifications,
+            )
         }
         distance = 0f
         owner = null
@@ -156,6 +215,8 @@ internal fun FeedPullIndicator(
     edge: PullEdge,
     dockHeight: Dp = 0.dp,
     dockLiftPx: () -> Float = { 0f },
+    action: TopPullAction = TopPullAction.Notifications,
+    horizontalFraction: Float = 0.5f,
 ) {
     val density = LocalDensity.current
     val safeTop = WindowInsets.safeDrawing.getTop(density).toFloat()
@@ -195,7 +256,7 @@ internal fun FeedPullIndicator(
         // Small horizontal elasticity only; height is constant, including during entry.
         val stretch = ((feedback.progress.coerceIn(0f, 1.3f) - p) * .15f).coerceIn(-.025f, .06f) * (1f - m)
         val width = side * (1f + stretch)
-        val cx = safeLeft + (size.width - safeLeft - safeRight) / 2f
+        val cx = safeLeft + (size.width - safeLeft - safeRight) * horizontalFraction
         val clearance = 8.dp.toPx() + 24.dp.toPx() * p
         val cy = if (edge == PullEdge.Top) safeTop + side / 2 + clearance else {
             // Start fully behind the dock, reaching the same clearance as the top pill at p = 1.
@@ -205,16 +266,30 @@ internal fun FeedPullIndicator(
         val radius = side * (.2f + .3f * m)
         drawRoundRect(fill, Offset(cx - width / 2, cy - side / 2), Size(width, side),
             CornerRadius(radius), alpha = opacity)
-        val angle = (62f + 40f * m) * Math.PI.toFloat() / 360f
-        val arm = 12.dp.toPx()
-        val half = arm * sin(angle)
-        val depth = edge.sign * arm * cos(angle)
-        val path = Path().apply {
-            moveTo(cx - half, cy - depth / 2)
-            lineTo(cx, cy + depth / 2)
-            lineTo(cx + half, cy - depth / 2)
+        if (edge == PullEdge.Top && action == TopPullAction.QuickSettings) {
+            val halfTrack = 9.dp.toPx()
+            val rowOffset = 4.dp.toPx()
+            val trackStroke = 2.5.dp.toPx()
+            val knobRadius = 3.dp.toPx()
+            val knobShift = (-3f + 6f * m).dp.toPx()
+            val topY = cy - rowOffset
+            val bottomY = cy + rowOffset
+            drawLine(ink, Offset(cx - halfTrack, topY), Offset(cx + halfTrack, topY), strokeWidth = trackStroke, cap = StrokeCap.Round, alpha = opacity)
+            drawLine(ink, Offset(cx - halfTrack, bottomY), Offset(cx + halfTrack, bottomY), strokeWidth = trackStroke, cap = StrokeCap.Round, alpha = opacity)
+            drawCircle(ink, radius = knobRadius, center = Offset(cx + knobShift, topY), alpha = opacity)
+            drawCircle(ink, radius = knobRadius, center = Offset(cx - knobShift, bottomY), alpha = opacity)
+        } else {
+            val angle = (62f + 40f * m) * Math.PI.toFloat() / 360f
+            val arm = 12.dp.toPx()
+            val half = arm * sin(angle)
+            val depth = edge.sign * arm * cos(angle)
+            val path = Path().apply {
+                moveTo(cx - half, cy - depth / 2)
+                lineTo(cx, cy + depth / 2)
+                lineTo(cx + half, cy - depth / 2)
+            }
+            drawPath(path, ink, alpha = opacity,
+                style = Stroke(3.dp.toPx(), cap = StrokeCap.Square, join = StrokeJoin.Miter))
         }
-        drawPath(path, ink, alpha = opacity,
-            style = Stroke(3.dp.toPx(), cap = StrokeCap.Square, join = StrokeJoin.Miter))
     }
 }

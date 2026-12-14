@@ -279,7 +279,12 @@ fun Home(state: LauncherState, layout: HomeLayout, modifier: Modifier = Modifier
                 },
         )
 
-        FeedPullIndicator(gesture.shade, PullEdge.Top)
+        FeedPullIndicator(
+            gesture.shade,
+            PullEdge.Top,
+            action = gesture.shadeAction,
+            horizontalFraction = gesture.shadeFraction,
+        )
         val dockAtRest by remember(state) { derivedStateOf { state.searchProgress.value == 0f } }
         if (dockAtRest) FeedPullIndicator(gesture.search, PullEdge.Bottom, dockTotal, dockLiftPx)
         RemovalUndoBar(
@@ -342,15 +347,24 @@ private fun Feed(
     modifier: Modifier,
 ) {
     val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val splitShadeState by rememberUpdatedState(layout.settings.splitShade)
+    val swapSplitShadeState by rememberUpdatedState(layout.settings.swapSplitShade)
+    val isRtlState by rememberUpdatedState(isRtl)
     val pullScope = rememberCoroutineScope()
     val pull = remember(state, gesture) {
         object : NestedScrollConnection {
             val searchEnabled get() = state.drag == null && state.isHomeIdle
             var release: PullRelease? = null
 
-            fun begin(downConsumed: Boolean) {
+            fun begin(downConsumed: Boolean, xFraction: Float) {
                 release = null
-                gesture.begin(!downConsumed && searchEnabled)
+                val split = splitShadeState
+                val swap = swapSplitShadeState
+                val rtl = isRtlState
+                val action = resolveTopPullAction(xFraction, split, swap, rtl)
+                val indicatorFraction = topPullIndicatorFraction(split, action, swap, rtl)
+                gesture.begin(!downConsumed && searchEnabled, action, indicatorFraction)
             }
 
             fun end(cancelled: Boolean) {
@@ -378,7 +392,10 @@ private fun Feed(
                 val result = release ?: return Velocity.Zero
                 release = null
                 if (result.accepts(available.y)) when (result.edge) {
-                    PullEdge.Top -> state.actions.expandNotifications()
+                    PullEdge.Top -> when (result.topAction) {
+                        TopPullAction.Notifications -> state.actions.expandNotifications()
+                        TopPullAction.QuickSettings -> state.actions.expandQuickSettings()
+                    }
                     PullEdge.Bottom -> if (searchEnabled) state.openSearch()
                 }
                 return available
@@ -447,7 +464,8 @@ private fun Feed(
             .pointerInput(pull) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    pull.begin(down.isConsumed)
+                    val xFraction = if (size.width > 0) (down.position.x / size.width).coerceIn(0f, 1f) else 0.5f
+                    pull.begin(down.isConsumed, xFraction)
                     try {
                         var event = awaitPointerEvent(PointerEventPass.Initial)
                         while (event.changes.any { it.pressed }) event = awaitPointerEvent(PointerEventPass.Initial)
