@@ -8,8 +8,16 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+    <!-- HyperOS / MIUI package visibility gate for installed apps and widget providers. -->
+    <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
     <!-- "Uninstall" in the long-press menu. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <queries>
+        <intent>
+            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".FoyerApp"

@@ -1,7 +1,13 @@
 package app.foyer.ui
 
 import android.appwidget.AppWidgetProviderInfo
-import android.graphics.drawable.Drawable
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -20,8 +26,6 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import app.foyer.data.ShortcutEntry
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -52,10 +56,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
@@ -92,7 +99,9 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.res.stringResource
 import app.foyer.R
 import app.foyer.data.Edits
+import app.foyer.data.PERMISSION_GET_INSTALLED_APPS
 import app.foyer.data.Settings
+import app.foyer.data.needsGetInstalledAppsPermission
 import app.foyer.system.widgetSpan
 import app.foyer.WidgetEntry
 import app.foyer.search.ItemKind
@@ -616,10 +625,15 @@ private fun MenuTail(centerX: Dp?, pointsUp: Boolean) {
     }
 }
 
-private class ProviderGroup(val key: String, val label: String, val icon: Drawable?, val widgets: List<WidgetEntry>)
+private class ProviderGroup(val key: String, val label: String, val icon: ImageBitmap?, val widgets: List<WidgetEntry>)
 
 /** The picker's catalogue: widgets grouped by app, plus the same fuzzy index the app search uses. */
-private class WidgetCatalog(val groups: List<ProviderGroup>, val index: SearchIndex, val byKey: Map<String, WidgetEntry>)
+private class WidgetCatalog(
+    val groups: List<ProviderGroup>,
+    val index: SearchIndex,
+    val byKey: Map<String, WidgetEntry>,
+    val missingInstalledAppsPermission: Boolean,
+)
 
 @Composable
 fun WidgetPicker(state: LauncherState) {
@@ -630,23 +644,54 @@ fun WidgetPicker(state: LauncherState) {
     }
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val catalog by produceState<WidgetCatalog?>(null) {
+    val iconPx = with(LocalDensity.current) { 28.dp.roundToPx() }
+    val appList by state.graph.apps.apps.collectAsState()
+    val appsLoaded by state.graph.apps.loaded.collectAsState()
+    var reloadToken by remember { mutableIntStateOf(0) }
+    val requestInstalledAppsPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) state.graph.apps.reload()
+        reloadToken++
+    }
+    val openAppInfo = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        state.graph.apps.reload()
+        reloadToken++
+    }
+    val catalog by produceState<WidgetCatalog?>(null, appsLoaded, appList, reloadToken) {
         value = withContext(Dispatchers.IO) {
             val pm = context.packageManager
+            val launcherApps = context.getSystemService(LauncherApps::class.java)
             val collator = Collator.getInstance()
-            val all = state.graph.loadWidgets()
+            val appIcons = HashMap<Pair<String, Long>, ImageBitmap>(appList.size)
+            for (app in appList) {
+                appIcons.putIfAbsent(app.key.pkg to app.key.user, app.icon.full)
+            }
+            val all = state.graph.loadWidgets(appList)
             val groups = all
                 .groupBy { "${it.userSerial}/${it.info.provider.packageName}" }
                 .map { (key, list) ->
-                    val pkg = list.first().info.provider.packageName
-                    val icon = runCatching { pm.getApplicationIcon(pkg) }.getOrNull()
-                    ProviderGroup(key, list.first().appLabel, icon, list.sortedWith(compareBy(collator) { it.label }))
+                    val first = list.first()
+                    val pkg = first.info.provider.packageName
+                    val icon = appIcons[pkg to first.userSerial]
+                        ?: (runCatching {
+                            val u = first.info.profile ?: state.graph.apps.userOf(first.userSerial)
+                            if (u != null && launcherApps != null) {
+                                pm.getApplicationIcon(launcherApps.getApplicationInfo(pkg, 0, u))
+                            } else null
+                        }.getOrNull() ?: runCatching { pm.getApplicationIcon(pkg) }.getOrNull())
+                            ?.let { d -> runCatching { d.toBitmap(iconPx, iconPx).asImageBitmap() }.getOrNull() }
+                    ProviderGroup(key, first.appLabel, icon, list.sortedWith(compareBy(collator) { it.label }))
                 }
                 .sortedWith(compareBy(collator) { it.label })
+            val missingInstalledAppsPermission = groups.isEmpty() && needsGetInstalledAppsPermission(context)
             WidgetCatalog(
                 groups,
                 SearchIndex(all.map { SearchItem(it.key, it.label, ItemKind.Widget, parentLabel = it.appLabel) }),
                 all.associateBy { it.key },
+                missingInstalledAppsPermission,
             )
         }
     }
@@ -685,28 +730,72 @@ fun WidgetPicker(state: LauncherState) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
-                modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+                modifier = Modifier
+                    .testTag("widget-picker-list")
+                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
             ) {
                 if (list.isEmpty()) {
                     item(key = "none") {
-                        Text(
-                            stringResource(R.string.search_no_results),
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
-                            textAlign = TextAlign.Center,
-                        )
+                        if (query.isBlank() && catalog?.missingInstalledAppsPermission == true) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    stringResource(R.string.widgets_permission_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.onSurface,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    stringResource(R.string.widgets_permission_body),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(Modifier.height(20.dp))
+                                FilledTonalButton(
+                                    onClick = { requestInstalledAppsPermission.launch(PERMISSION_GET_INSTALLED_APPS) },
+                                ) {
+                                    Text(stringResource(R.string.widgets_permission_action))
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            openAppInfo.launch(
+                                                Intent(
+                                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    Uri.fromParts("package", context.packageName, null),
+                                                ),
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.action_app_info))
+                                }
+                            }
+                        } else {
+                            Text(
+                                stringResource(R.string.search_no_results),
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
                 items(list, key = { it.key }) { g ->
                     Column(Modifier.padding(vertical = 10.dp)) {
                         Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                            g.icon?.let { DrawableImage(it, 28) }
+                            g.icon?.let { Image(it, null, modifier = Modifier.size(28.dp)) }
                             Spacer(Modifier.width(12.dp))
                             Text(g.label, color = colors.onSurface, fontWeight = FontWeight.Medium, fontSize = 16.sp)
                         }
                         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 10.dp)) {
                             items(g.widgets, key = { it.key }) { w ->
-                                WidgetPreview(state, w.info) {
+                                WidgetPreview(state, w.info, w.label) {
                                     state.widgetPickerAt = null
                                     state.actions.addWidget(w.info, at.first, at.second)
                                 }
@@ -745,7 +834,7 @@ private fun WidgetSearchField(query: String, onChange: (String) -> Unit) {
                 cursorBrush = SolidColor(colors.primary),
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("widget-search-field"),
             )
         }
         if (query.isNotEmpty()) {
@@ -760,7 +849,7 @@ private fun WidgetSearchField(query: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun WidgetPreview(state: LauncherState, info: AppWidgetProviderInfo, onPick: () -> Unit) {
+private fun WidgetPreview(state: LauncherState, info: AppWidgetProviderInfo, label: String, onPick: () -> Unit) {
     val context = LocalContext.current
     val density = context.resources.displayMetrics.densityDpi
     val preview by produceState<ImageBitmap?>(null, info) {
@@ -789,7 +878,7 @@ private fun WidgetPreview(state: LauncherState, info: AppWidgetProviderInfo, onP
             preview?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
         }
         Text(
-            info.loadLabel(context.packageManager),
+            label,
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = 13.sp,
             maxLines = 2,
@@ -798,13 +887,6 @@ private fun WidgetPreview(state: LauncherState, info: AppWidgetProviderInfo, onP
         )
         Text("${span.w} × ${span.h}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
     }
-}
-
-@Composable
-private fun DrawableImage(d: Drawable, sizeDp: Int) {
-    val px = with(LocalDensity.current) { sizeDp.dp.roundToPx() }
-    val bmp = remember(d) { d.toBitmap(px, px).asImageBitmap() }
-    Image(bmp, null, modifier = Modifier.size(sizeDp.dp))
 }
 
 /** The user's own names for an app, typed comma-separated in one field. */

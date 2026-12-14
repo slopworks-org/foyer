@@ -8,6 +8,9 @@ import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Process
+import android.os.UserManager
 import android.provider.MediaStore
 import android.util.Log
 import app.foyer.data.FolderContent
@@ -19,6 +22,10 @@ import app.foyer.data.HomeItem
 import app.foyer.data.LayoutStore
 import app.foyer.data.ShortcutContent
 import app.foyer.data.WidgetContent
+import app.foyer.data.collectProfileProviders
+import app.foyer.data.isEligibleHomeWidget
+import app.foyer.data.resolveWidgetLabels
+import app.foyer.data.resolveWidgetProfiles
 import app.foyer.search.ItemKind
 import app.foyer.search.SearchIndex
 import app.foyer.search.SearchItem
@@ -98,19 +105,92 @@ class Graph(private val context: Context) {
     /** Every home-screen widget of every profile. Slow (loads labels): call off the main thread. */
     fun loadWidgets(appList: List<AppInfo> = apps.apps.value): List<WidgetEntry> {
         val pm = context.packageManager
-        return context.getSystemService(LauncherApps::class.java).profiles.flatMap { user ->
-            val serial = apps.serialOf(user)
-            runCatching { widgetManager.getInstalledProvidersForProfile(user) }.getOrDefault(emptyList())
-                .filter { it.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN != 0 }
-                .mapNotNull { info ->
-                    val pkg = info.provider.packageName
-                    val appLabel = appList.firstOrNull { it.key.pkg == pkg && it.key.user == serial }?.label
-                        ?: runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
-                        ?: return@mapNotNull null
-                    val label = runCatching { info.loadLabel(pm) }.getOrNull()?.takeIf { it.isNotBlank() } ?: appLabel
-                    WidgetEntry("w/$serial/${info.provider.flattenToString()}", info, label, appLabel, serial)
-                }
+        val userManager = context.getSystemService(UserManager::class.java)
+        val launcherApps = context.getSystemService(LauncherApps::class.java)
+        val myUser = Process.myUserHandle()
+        val userManagerProfiles = runCatching { userManager?.userProfiles.orEmpty() }
+            .onFailure { Log.w("Foyer", "userProfiles failed", it) }
+            .getOrDefault(emptyList())
+        val launcherAppsProfiles = runCatching { launcherApps?.profiles.orEmpty() }
+            .onFailure { Log.w("Foyer", "launcherApps.profiles failed", it) }
+            .getOrDefault(emptyList())
+        val profiles = resolveWidgetProfiles(userManagerProfiles, launcherAppsProfiles, myUser)
+
+        val appLabels = HashMap<Pair<String, Long>, String>(appList.size)
+        val packagesBySerial = HashMap<Long, LinkedHashSet<String>>()
+        for (app in appList) {
+            appLabels.putIfAbsent(app.key.pkg to app.key.user, app.label)
+            packagesBySerial.getOrPut(app.key.user) { LinkedHashSet() }.add(app.key.pkg)
         }
+
+        val discoverWidgetPackages: () -> List<String> = {
+            val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+            val receivers = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.queryBroadcastReceivers(intent, PackageManager.ResolveInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.queryBroadcastReceivers(intent, 0)
+                }
+            }
+                .onFailure { Log.w("Foyer", "queryBroadcastReceivers failed", it) }
+                .getOrNull()
+                .orEmpty()
+            receivers.mapNotNull { it.activityInfo?.packageName }.distinct()
+        }
+
+        val entries = ArrayList<WidgetEntry>()
+        val seenKeys = HashSet<String>()
+        for (user in profiles) {
+            val serial = apps.serialOf(user)
+            val providers = collectProfileProviders(
+                user = user,
+                myUser = myUser,
+                queryForProfile = { u ->
+                    runCatching { widgetManager.getInstalledProvidersForProfile(u) }
+                        .onFailure { Log.w("Foyer", "getInstalledProvidersForProfile failed for $u", it) }
+                        .getOrNull()
+                },
+                queryDefaultProviders = {
+                    runCatching { widgetManager.installedProviders }
+                        .onFailure { Log.w("Foyer", "installedProviders failed", it) }
+                        .getOrNull()
+                },
+                profileOf = { it.profile },
+                knownPackagesForUser = { packagesBySerial[serial]?.toList().orEmpty() },
+                discoverWidgetPackages = discoverWidgetPackages,
+                queryForPackage = { pkg, u ->
+                    runCatching { widgetManager.getInstalledProvidersForPackage(pkg, u) }
+                        .onFailure { Log.w("Foyer", "getInstalledProvidersForPackage failed for $pkg/$u", it) }
+                        .getOrNull()
+                },
+                componentKey = { it.provider.flattenToString() },
+                isEligible = { isEligibleHomeWidget(it.widgetCategory, it.widgetFeatures) },
+            )
+            for (info in providers) {
+                val pkg = info.provider.packageName
+                val key = "w/$serial/${info.provider.flattenToString()}"
+                if (!seenKeys.add(key)) continue
+                val labels = resolveWidgetLabels(
+                    packageName = pkg,
+                    knownAppLabel = appLabels[pkg to serial],
+                    profileAppLabel = {
+                        runCatching {
+                            launcherApps?.getApplicationInfo(pkg, 0, user)?.let { pm.getApplicationLabel(it).toString() }
+                        }.getOrNull()
+                    },
+                    fallbackAppLabel = {
+                        runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
+                    },
+                    widgetLabel = {
+                        runCatching { info.loadLabel(pm) }.getOrNull()
+                    },
+                )
+                entries += WidgetEntry(key, info, labels.label, labels.appLabel, serial)
+            }
+        }
+        Log.d("Foyer", "Loaded ${entries.size} widgets across ${profiles.size} profiles")
+        return entries
     }
 
     init {
